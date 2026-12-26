@@ -83,7 +83,7 @@ The validation was deliberately offline. Rather than testing against the live ni
 
 The flagged panels themselves became the test corpus: each carries a provenance sidecar, so a flagged day can be re-rendered from its exact recorded inputs. A fix is only adopted when a side-by-side of the flagged day shows the same two cats, and the published volume is never touched by test renders.
 
-![Side-by-side comparison of the 2026-12-17 merge batch: the shipped render (left) gives both cats Milo's white markings; the fixed render (right) keeps Mochi uniformly ginger.](two-milos/compare-2026-12-17.png "Left: photos crossed (the bug). Right: photos in caption order (the fix).")
+![Three-arm comparison of the 2026-12-17 merge batch: the shipped render (left) gives both cats Milo's white markings; the middle arm applies the mirror wording with the reference latents withheld; the right arm adds the DiT preset with photos in caption order, and Mochi comes back fully ginger.](two-milos/dit-compare-17.png "Left: what shipped. Middle: mirror line, pass_to_dit=false. Right: mirror line, DiT preset.")
 
 ---
 
