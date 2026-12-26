@@ -114,23 +114,15 @@ The result is more than just a picture; it is a daily, visual summary of the env
 
 Each challenge above gets a full technical write-up:
 
-Each challenge above gets a full technical write-up:
-
-*   [Building a Headless, K8s-Native ML Pipeline with Nix and Open-Meteo](/blog/forecats-orchestration/) — the Nix toolchain, the CUDA stub trap, the inference engine's sharp edges, and the k8s CronJob + local PV design.
-*   [Reclaim, Never Preempt: Solving the Preemption Doom Loop in Multi-Tenant GPU Fleets](/blog/forecats-resource-contention/) — the re-prefill measurement, why no queue technology helps, and the reclaim-cost ranking.
-*   [The Style-Director Contract: Solving Aesthetic Inconsistency in Generative Art](/blog/forecats-style-contract/) — the probe sequence, the medium persona, and the canonical-day validation protocol.
-*   [The Forecast Lied: Deriving a Day's Weather from Hourly Data](/blog/forecats-weather-truth/) — the zombie hourly refresh, the one-pull policy, and the weather composer.
-*   [When the Fallback Masquerades as the Model](/blog/forecats-silent-fallback/) — three weeks of table-generated panels, and the rules that stop the next silent failure.
-
-More deep dives from the same project:
-
-*   [The Reference Channel: What Your Photos Are Telling the Model](/blog/forecats-reference-channel/) — reference latents were composing the picture; the binary lever and the grammar of the text side.
-*   [One Scene, Two Drawings: Rendering Natively for Every Surface](/blog/forecats-two-renders/) — why one render can't exist at four aspect ratios, and what got deleted with the square.
-*   [Derive, Don't Enumerate: Hardening a Trust Boundary](/blog/derive-dont-enumerate/) — five review rounds, three boundaries, and the rule that guards by structure.
+*   [Reclaim, Never Preempt: Scheduling a Nightly GPU Job Around Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, why no queue technology helps, the reclaim-cost ranking, and the pod that died on its own knife-edge.
+*   [The Style-Director Contract: Getting Art Styles to Come Through](/blog/forecats-style-contract/) — the probe sequence, the medium persona, and the canonical-day validation protocol.
+*   [Deriving a Day's Weather from Hourly Data](/blog/forecats-weather-truth/) — the zombie hourly refresh, the one-pull policy, and the weather composer.
+*   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels, and the rules that stop the next silent failure.
+*   [Reference Photos Are a Second Prompt](/blog/forecats-reference-channel/) — reference latents were composing the picture; the binary lever and the grammar of the text side.
 
 And beyond this project:
 
-*   [Nix for AI Workloads: Reproducibility at the Seams](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
+*   [Nix for AI Workloads: Reproducibility Beyond the Code](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
 *   [A Dev Box for the Commute: Standing Up Rex on a Raspberry Pi](/blog/rex-dev-box/) — how this project gets worked on from a phone: the Pi dev box, the session layer, and four deploy war stories.
 
 ***
