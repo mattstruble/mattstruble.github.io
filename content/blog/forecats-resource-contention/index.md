@@ -1,5 +1,5 @@
 ---
-title: "Reclaim, Never Preempt: Scheduling a Nightly GPU Job Around Live Sessions"
+title: "Reclaiming Idle GPUs Without Preempting Live Sessions"
 description: "How a measurement overturned a design: the cost of preempting an LLM session is not the model reload but the client's re-prefill, and no queue technology can suspend in-flight inference. The reclaim-on-idle design that replaced both assumptions."
 date: 2026-12-01
 tags: ["engineering", "gpu-scheduling", "k8s", "llm-ops", "resource-contention"]

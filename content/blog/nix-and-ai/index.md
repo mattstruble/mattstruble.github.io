@@ -1,5 +1,5 @@
 ---
-title: "Nix for AI Workloads: Reproducibility Beyond the Code"
+title: "Nix for AI Workloads"
 description: "Nix pins your code perfectly. AI workloads are code plus weights plus drivers, and only one of those three behaves. A field report of the five seams where reproducibility actually has to be engineered."
 date: 2026-12-11
 tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibility"]

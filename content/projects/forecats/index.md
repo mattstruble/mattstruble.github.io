@@ -114,16 +114,16 @@ The result is more than just a picture; it is a daily, visual summary of the env
 
 Each challenge above gets a full technical write-up:
 
-*   [Reclaim, Never Preempt: Scheduling a Nightly GPU Job Around Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, why no queue technology helps, the reclaim-cost ranking, and the pod that died on its own knife-edge.
-*   [The Style-Director Contract: Getting Art Styles to Come Through](/blog/forecats-style-contract/) — the probe sequence, the medium persona, and the canonical-day validation protocol.
+*   [Reclaiming Idle GPUs Without Preempting Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, why no queue technology helps, the reclaim-cost ranking, and the pod that died on its own knife-edge.
+*   [The Style-Director Contract](/blog/forecats-style-contract/) — the probe sequence, the medium persona, and the canonical-day validation protocol.
 *   [Deriving a Day's Weather from Hourly Data](/blog/forecats-weather-truth/) — the zombie hourly refresh, the one-pull policy, and the weather composer.
 *   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels, and the rules that stop the next silent failure.
 *   [Reference Photos Are a Second Prompt](/blog/forecats-reference-channel/) — reference latents were composing the picture; the binary lever and the grammar of the text side.
 
 And beyond this project:
 
-*   [Nix for AI Workloads: Reproducibility Beyond the Code](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
-*   [A Dev Box for the Commute: Standing Up Rex on a Raspberry Pi](/blog/rex-dev-box/) — how this project gets worked on from a phone: the Pi dev box, the session layer, and four deploy war stories.
+*   [Nix for AI Workloads](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
+*   [A Dev Box for the Commute](/blog/rex-dev-box/) — how this project gets worked on from a phone: the Pi dev box, the session layer, and four deploy war stories.
 
 ***
 
