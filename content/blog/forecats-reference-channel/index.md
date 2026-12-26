@@ -13,7 +13,7 @@ The obvious suspect is prompt compliance. The actual cause was deeper in the pip
 
 The image model accepts reference photos for identity: render *these* cats, not generic cats. The integration passes those photos through two channels, and the second one is the trap.
 
-The first channel is the vision conditioner: a language-vision model reads the photos and injects *who* the cats are into the conditioning. The second channel encodes each photo into latents and concatenates them directly into the diffusion transformer's conditioning. The transformer doesn't just learn who the cats are. It sees each photo's **full latent: layout, pose, composition**.
+The first channel is the vision conditioner: a language-vision model reads the photos and injects *who* the cats are into the conditioning. The second channel encodes each photo into latents and concatenates them directly into the diffusion transformer's conditioning. The transformer doesn't just learn who the cats are. It sees each photo's full latent: layout, pose, composition.
 
 My reference photos show two cats sitting. So the diffusion model, on every render, received a strong prior for two sitting cats. No scene brief could outvote it, because the brief was one input and the latents were a louder one.
 
@@ -21,25 +21,25 @@ The complaint that led me here was "the panels got samey." The cause was "the ph
 
 ## The lever is binary
 
-The reference-latent passthrough is controlled by a single flag, and there is no strength dial. A dial would have allowed a careful compromise. A switch demands an experiment and a judgment call, which is healthier: the experiment was one caption and one seed, rendered both ways.
+The reference-latent passthrough is controlled by a single flag, and there is no strength dial. A dial would have allowed a careful compromise. A switch demands an experiment, which is healthier: one caption and one seed, rendered both ways.
 
 ![Same caption, same seed, rendered both ways: with reference latents passed to the diffusion transformer (left) and with them withheld (right). Identity holds in both.](refs-dit.png "The A/B pair: the pass_to_dit lever is binary, and identity survives turning it off.")
 
 The result is the pair above. Same day, same seed, same caption: the cats are recognizably *the* cats in both arms. That was the risk check, and it passed: with the latents withheld, identity survives on the vision conditioner alone. The pose freedom showed up in the re-renders that followed, where days with active briefs finally produced mid-leap and prowling cats instead of sitters.
 
-One more property worth knowing: the model **crashes** rather than degrades if a render runs with zero references. That failure mode quietly settled an architecture question. There is no configuration where the pipeline accidentally renders without the identity channel; the reference photos are load-bearing by construction.
+One more property worth knowing: the model crashes rather than degrades if a render runs with zero references. There is no configuration where the pipeline accidentally renders without the identity channel; the reference photos are load-bearing by construction.
 
 ## The text-side lessons from the same week
 
 Freeing the pose from the photos exposed a second layer: the scene briefs themselves were being written in a dialect the renderer only partially obeys. A rapid series of controlled re-renders taught the grammar:
 
-* **The renderer follows body positions, not activity verbs.** "Hanging lights" rendered as sitting cats holding a strand; what moved the animals was a named body position in the brief's lead sentence ("standing on hind legs, front paws raised and working"), not the verb. Raising CFG made it worse: the props dropped and the sitting stayed.
-* **The first subject mentioned draws the left side of the frame.** One cat was always listed first in every data file, so he was always on the left, and the generator reinforced it by writing "reaches from the left" into its own output. Rotating the mention order fixed it. The first-subject prior outranks an explicit pose sentence about sides.
-* **Camera language must never mention a body part of an unseen animal.** A composition note reading "over the animals' shoulders" painted a third cat's shoulder into the frame.
-* **Describe the color you want, never a range containing the one you got.** "Copper or golden-orange eyes" produced orange; the correction is amber, stated flat.
+* The renderer follows body positions, not activity verbs. "Hanging lights" rendered as sitting cats holding a strand; what moved the animals was a named body position in the brief's lead sentence ("standing on hind legs, front paws raised and working"), not the verb. Raising CFG made it worse: the props dropped and the sitting stayed.
+* The first subject mentioned draws the left side of the frame. One cat was always listed first in every data file, so he was always on the left, and the generator reinforced it by writing "reaches from the left" into its own output. Rotating the mention order fixed it.
+* Camera language must never mention a body part of an unseen animal. A composition note reading "over the animals' shoulders" painted a third cat's shoulder into the frame.
+* Describe the color you want, never a range containing the one you got. "Copper or golden-orange eyes" produced orange; the correction is amber, stated flat.
 
 ## Final Thoughts
 
-A reference image is not metadata about the subject. It is a second prompt, written in the model's strongest language: spatial layout. When a generative system fights its own instructions, I now check what the conditioning channels are saying before rewriting the instructions.
+A reference image is a second prompt, written in the model's strongest language: spatial layout. When a generative system fights its own instructions, I now check what the conditioning channels are saying before rewriting the instructions.
 
 The fix was one flag, but finding it required tracing the effect backward through three layers: the render (cats sitting), the brief (asking for action), and finally the conditioning (photos saying *sit*). The bug was never in any layer's output. It was in my assumption about what a "reference" means.

@@ -13,12 +13,12 @@ The question was what "handed over" means when the card is held by a model servi
 
 ## The measurement that killed preemption
 
-The intuition behind preemption was "the model reloads in about two minutes, so interrupting a session costs two minutes." That measures the wrong thing. What is lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the **client** pays to rebuild them on the next turn:
+The intuition behind preemption was "the model reloads in about two minutes, so interrupting a session costs two minutes." That measures the wrong thing. What is lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn:
 
 * A partial-prefix divergence on a hybrid model forces a full re-prefill: measured at **54 seconds** for a 7.7k-token prompt.
 * The pathological case on this host was **299.2 seconds for 108,857 tokens**, reduced to 6.6 seconds only by a prompt-cache fix, and that fix depends on the cache entry surviving, which a pod eviction does not guarantee.
 
-So preempting a coding run to win a GPU costs the run 54 to 300 seconds. The thing being bought is a render measured at 68-74 seconds with one reference photo and 141-145 with two. The trade is negative on its own numbers: interrupting a session for three minutes to save a job that takes three minutes is paying a five-figure latency bill to avoid a small one.
+So preempting a coding run to win a GPU costs the run 54 to 300 seconds. The thing being bought is a render measured at 68-74 seconds with one reference photo and 141-145 with two. The trade is negative on its own numbers.
 
 There is a subtler point. The render is idempotent and re-runnable; a render that fails can simply be retried the next night. An agent turn that dies mid-stream loses hours of work. Those two properties mean the interactive workload doesn't just have higher priority; it has a fundamentally different relationship with failure.
 
@@ -35,15 +35,15 @@ Before designing anything custom, I checked whether an off-the-shelf queue could
 
 Flyte was also rejected on footprint: Postgres, an object store, an admin service, a console and a data proxy, whose own docs name authentication, ingress, DNS and TLS as the hard parts. All of that, on a single node, to schedule one three-minute job a day, on top of the only component that actually knows which card is free.
 
-The framing that collapsed the whole design: a queue decides who waits. It does not buy resumption. "Suspend and resume" splits into two different things, and only one of them exists. The conversation continuing after a wake is real, and already built (prefix-cache reuse turned a 299-second resume into 6.6 seconds), but that is a cache property, not a scheduler property. The in-flight generation continuing mid-token does not exist anywhere I could deploy.
+A queue decides who waits; it does not buy resumption. The conversation continuing after a wake is real, and already built (prefix-cache reuse turned a 299-second resume into 6.6 seconds), but that is a cache property, not a scheduler property. The in-flight generation continuing mid-token does not exist anywhere I could deploy.
 
 ## The design: reclaim, never preempt
 
 The accepted design is built around one structural rule: no in-flight request is ever interrupted. Not by priority, not by policy. Structurally impossible.
 
 1. **A one-off job claims a card whose model is loaded but idle**: the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding.
-2. **Candidates are ranked by a declared `reclaimCostSeconds`** per model: cold start plus a full re-prefill, carried as a value in the deployment chart. There is deliberately **no budget cap**: take the cheapest idle card whatever it costs, because a card being idle is itself evidence that nobody will pay the restore cost.
-3. **No priority queue.** Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine. Building priority here would be technology in search of a workload.
+2. **Candidates are ranked by a declared `reclaimCostSeconds`** per model: cold start plus a full re-prefill, carried as a value in the deployment chart. There is deliberately no budget cap: take the cheapest idle card whatever it costs, because a card being idle is itself evidence that nobody will pay the restore cost.
+3. **No priority queue.** Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
 4. **Missed nights are closed by cadence, not by force.** A CronJob runs every 30 minutes and no-ops once the panel exists, so a starved nightly is retried by cadence instead of escalating into eviction. `Skipped` is a first-class pipeline outcome, and a freshness artifact makes a stopped pipeline visible.
 5. **The client sees a slow wake, not a crash.** The serving layer's `sendLoadingState` streams loading remarks into the reasoning field while a model reloads, so a reclaimed model's next request looks exactly like any other cold start. Zero client changes.
 
@@ -65,10 +65,7 @@ The first deployment carried a latent bug that produced the most misleading fail
 
 So the scan believed a card was free while the render was running on it, and the scheduler woke a coding model onto the render's card. The model died with a `cudaMalloc` OOM and started crashlooping. Every symptom read like a driver bug: an OOM on a card that should have had room, recurring nightly, never during the day.
 
-Two lessons came out of it:
-
-* GPU admission must enumerate card holders, not model pods. The fix was a third workload category: a pod that *holds a card* without being a fleet model. It appears in the scan, but not in the model roster, the dashboards, or the model-count alerts.
-* The tempting alternative, stamping the model label onto the render pod, would have been worse: it would make a three-minute batch job a fleet model everywhere that label is read.
+The fix added a third workload category: a pod that *holds a card* without being a fleet model. It appears in the scan, but not in the model roster, the dashboards, or the model-count alerts. The tempting alternative, stamping the model label onto the render pod, would have been worse: it would make a three-minute batch job a fleet model everywhere that label is read.
 
 ## "Idle" is a race, and the router is the only one who can win it
 
@@ -78,13 +75,13 @@ Even with correct categories, "idle" has a hole. The idle signal is scraped ever
 
 One more race, found live twice. A completed render job keeps its pod around for a day after finishing. The busy-card scan counts the card named in a pod's pin, so a *finished* pod made the scan read a free card as held, pushed the claimer into evicting a warm model unnecessarily, and the evicted model's re-wake could then land on the render's own card.
 
-The fix is procedural as much as technical: any batch driver now deletes finished jobs first and waits for their pods to vanish before claiming. In a shared-cluster scheduler, the state of a resource is the union of everything that has ever touched it, and cleanup paths are part of the scheduling algorithm.
+The fix is procedural as much as technical: any batch driver now deletes finished jobs first and waits for their pods to vanish before claiming.
 
 ## The pod that died on its own knife-edge
 
-A memory limit tells the same story from the other side: a limit is only as good as the numbers it was sized from. The render pod ran two weeks on a 12 Gi limit, then started getting OOMKilled. The first kill showed 10.8 GiB of shared memory in the kernel log; a second kill under a raised limit showed 14.7 GiB shared plus 1.2 GiB anonymous.
+A memory limit tells the same story from the other side. The render pod ran two weeks on a 12 Gi limit, then started getting OOMKilled. The first kill showed 10.8 GiB of shared memory in the kernel log; a second kill under a raised limit showed 14.7 GiB shared plus 1.2 GiB anonymous.
 
-The diagnosis required knowing how the inference engine holds memory: the model weights live in memfd shared memory, which a cgroup cannot reclaim. The 12 Gi limit had survived two weeks of nightlies only because the host happened to be under memory pressure, so the tmpfs pages swapped out. The moment the host became comfortable, the pod died on its own knife-edge.
+The diagnosis required knowing how the inference engine holds memory: the model weights live in memfd shared memory, which a cgroup cannot reclaim. The 12 Gi limit had survived two weeks of nightlies only because the host happened to be under memory pressure, so the tmpfs pages swapped out. The moment the host became comfortable, the pod died.
 
 For the next person with an `OOMKilled` render pod, the reading order matters:
 
@@ -93,7 +90,7 @@ For the next person with an `OOMKilled` render pod, the reading order matters:
 journalctl -k | grep "Killed process"
 ```
 
-A file-backed OOM is a page-cache problem; a memfd OOM is a limit-sizing problem. Two kills with different shmem totals mean the second load stage had not begun the first time. The new limit, 24 Gi, was sized from the kernel's own numbers rather than from a guess, which is the difference between a limit that survives and a limit that has not failed yet.
+A file-backed OOM is a page-cache problem; a memfd OOM is a limit-sizing problem. Two kills with different shmem totals mean the second load stage had not begun the first time. The new limit, 24 Gi, was sized from the kernel's own numbers rather than from a guess.
 
 ## Verified live
 

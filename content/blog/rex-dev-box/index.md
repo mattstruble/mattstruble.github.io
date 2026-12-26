@@ -28,11 +28,11 @@ flowchart LR
 
 The Pi runs a full NixOS config managed the same way as the rest of my fleet: one flake, deployed with deploy-rs, no hand-edited state. Anything I can do from the desk, I can do from the phone over the same session. When I sit down at the Mac later, the work is already there, exactly where I left it.
 
-It's worth being honest about what this doesn't replace. Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the elimination of the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran, writing the note that would otherwise evaporate before I got home. That in-between work used to be lost time. Now it isn't.
+It's worth being honest about what this doesn't replace. Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran, writing the note that would otherwise evaporate before I got home. That in-between work used to be lost time. Now it isn't.
 
 ## Four Deploy Failures
 
-Of course, standing it up took four failed deploys, and each one taught something that applies well beyond this box.
+Standing it up took four failed deploys, and each one taught something that applies well beyond this box.
 
 ### deploy-rs makes three sudo calls, not one
 
@@ -44,22 +44,20 @@ The canary cleanup was the fun one. A `*` wildcard in a sudoers rule for an `rm`
 
 This one bit hardest. My first attempt overrode the sudo rules list to keep it clean, which silently deleted nixpkgs' own root and wheel entries along with my additions. The host became reachable only through whatever wildcard remained, which is exactly as terrifying as it sounds.
 
-The fix was structural: the fleet's passwordless grant became a named option that each host can empty or extend, so nobody ever again overrides the base list by accident.
+The fix was structural: the fleet's passwordless grant became a named option that each host can empty or extend, so the base list can't be overridden by accident.
 
 ### A Pi without an RTC boots 35 days in the past
 
 The Pi has no battery-backed clock, so the firmware starts the clock at the image's build timestamp until NTP syncs. First boot ran about 35 days in the past, and failures in that window are pre-journald and invisible: the root-partition expansion and the home-manager activation both failed silently on a healthy image.
 
-Two mitigations went into the image itself: the root filesystem is pre-sized at build time, so a card survives even if expansion never runs, and the dev box's working directories are baked in, because the home configuration references them and its first activation hard-fails on a dangling path. On a headless board, first-boot determinism matters more than any amount of post-boot cleverness.
+Two mitigations went into the image itself: the root filesystem is pre-sized at build time, so a card survives even if expansion never runs, and the dev box's working directories are baked in, because the home configuration references them and its first activation hard-fails on a dangling path. First-boot bugs on a headless board are invisible bugs, so both mitigations live in the image rather than in post-boot scripts.
 
 ### Cross-compiling was 20x slower than just letting the Pi build
 
-I spent an afternoon setting up aarch64 builds on my faster x86 host through emulation, confident it would be a win. It measured 5-20x slower than letting the Pi compile natively. deploy-rs builds on the target by default, and that default is correct here. I optimized the thing I never should have optimized, and only found out by measuring.
+I spent an afternoon setting up aarch64 builds on my faster x86 host through emulation, confident it would be a win. It measured 5-20x slower than letting the Pi compile natively. deploy-rs builds on the target by default, and that default is correct here.
 
 ## The Payoff
 
 The test of a setup like this is boring days. Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it from the platform. Total elapsed time: one commute segment. That evening I picked up the same session on the Mac and the context was intact, because there was only ever one context.
-
-None of the individual pieces are exotic: a Pi, NixOS, deploy-rs, Tailscale, and a session server. What makes it work is that every piece was chosen to keep state in one place and make everything else stateless clients. The dev box doesn't sync with my devices. My devices attach to it.
 
 The proof is the page you're reading: this website, the Forecats deep dives, and the research behind its [project page](/projects/forecats/) all live on the dev box itself. Some of it was written at the desk, and some of it was written from the train, and nothing had to be anywhere else first.

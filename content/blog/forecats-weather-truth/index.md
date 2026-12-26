@@ -21,7 +21,7 @@ The first crack appeared earlier that week, and it was found by forensics rather
 2. A trio of file mtimes written at :00:01. Not 03:00, when the nightly runs. Every hour, on the hour, something touched the card.
 3. `weather.json` payloads whose "current" values matched the card exactly, and whose fetch timestamps were hourly.
 
-The culprit was a leftover `forecats-hourly` CronJob from an earlier deployment: a leftover recomposited the card from live current weather every hour, overwriting the nightly's work. The deployment that should have removed it had not pruned it. The nightly and the hourly job were both writing to the same surface, and the hourly one won eleven times a day.
+The culprit was a leftover `forecats-hourly` CronJob from an earlier deployment: it recomposited the card from live current weather every hour, overwriting the nightly's work. The deployment that should have removed it had not pruned it. The nightly and the hourly job were both writing to the same surface, and the hourly one won eleven times a day.
 
 That incident forced a design question the hourly job had been dodging: should the wall show the *current* weather, refreshed hourly, or the *day's* weather, set once?
 
@@ -29,9 +29,7 @@ That incident forced a design question the hourly job had been dodging: should t
 
 The answer came from the hardware. The e-ink frame cannot do partial redraws; every refresh is a full-panel dither cycle, slow and visible. A card that carries the live current temperature changes every hour, so hourly freshness forces a full-panel redraw every hour. The frame's most distracting behavior was being caused by the most volatile number on it.
 
-So the policy became one pull, one composite, full day. The frame pulls the device file once after the nightly and holds it all day. The entire hourly-refresh subsystem was deleted, not disabled: the CronJob, the atomic-replace path, the sidecar handoff between writers, the file lock that arbitrated two private writers, the no-change path. Deleting the subsystem removed the zombie's habitat permanently.
-
-The accepted trade is explicit: a day that turns bad after 03:00 shows the 3am story all day, with no correction mechanism. A day-scale card's job is the day's story, not the day's surprises.
+So the policy became one pull, one composite, full day. The frame pulls the device file once after the nightly and holds it all day. The entire hourly-refresh subsystem was deleted, not disabled: the CronJob, the atomic-replace path, the sidecar handoff between writers, the file lock that arbitrated two private writers, the no-change path. The accepted trade is explicit: a day that turns bad after 03:00 shows the 3am story all day, with no correction mechanism.
 
 With the refresh path gone, the card could finally carry day-scale content: Hi, Lo, and a blurb about the day. Which raised the real question: what is the day's weather, when the provider only gives you one word for it?
 
@@ -47,9 +45,9 @@ So the fix was not a second API call. It was one extra parameter (`hourly=`) on 
 
 The day's major weather is now derived, not inherited:
 
-* **The most severe condition among the hours that actually received precipitation**, provided those hours cover at least a fifth of the day; otherwise the dominant sky. The coverage floor is what stops a one-hour thunderstorm from outvoting twenty overcast hours.
-* **The peak chance is taken over the hours inside a precipitating phase, never the day's maximum.** That lying panel's day-max was 88%, in an hour with 0.00mm falling and an overcast code. Taking the day's max would have called the snow "likely" while asserting a certainty the overnight rain did not have.
-* **A dry day still gets a sentence** (the dominant sky, not an empty clause), and a day below the coverage floor gets its sky named somewhere in the chip.
+* The most severe condition among the hours that actually received precipitation, provided those hours cover at least a fifth of the day; otherwise the dominant sky. The coverage floor is what stops a one-hour thunderstorm from outvoting twenty overcast hours.
+* The peak chance is taken over the hours inside a precipitating phase, never the day's maximum. That lying panel's day-max was 88%, in an hour with 0.00mm falling and an overcast code. Taking the day's max would have called the snow "likely" while asserting a certainty the overnight rain did not have.
+* A dry day still gets a sentence (the dominant sky, not an empty clause), and a day below the coverage floor gets its sky named somewhere in the chip.
 
 And the blurb is composed by deterministic code, never a model call, for two reasons: re-rendering a date must reproduce the chip's bytes, and a model asked to write "chance of snow at 8pm" from `snow, 12°/2°` has no information about 8pm, so it will invent a time and there will be no log saying so.
 
