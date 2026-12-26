@@ -1,7 +1,7 @@
 ---
 title: "The Forecast Lied: Deriving a Day's Weather from Hourly Data"
 description: "A panel said 'Snow falling' on an 11.6°C day whose snow was a three-hour window at 40% peak chance. Tracing that lie led to a forensics investigation, a deleted subsystem, and a weather composer built on data the pipeline already had."
-date: 2026-12-26
+date: 2026-12-17
 tags: ["engineering", "forecats", "data-quality", "debugging", "generative-art"]
 ---
 

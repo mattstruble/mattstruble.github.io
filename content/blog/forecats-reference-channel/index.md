@@ -1,7 +1,7 @@
 ---
 title: "The Reference Channel: What Your Photos Are Telling the Model"
 description: "Every daily render showed two cats sitting calmly, whatever the scene brief said. The cause was not the prompt at all: the reference photos were composing the picture through a channel nobody had asked about."
-date: 2026-12-26
+date: 2026-11-29
 tags: ["engineering", "generative-art", "image-generation", "debugging", "prompt-engineering"]
 ---
 
@@ -29,7 +29,7 @@ The reference-latent passthrough is controlled by a single flag in the reference
 
 That all-or-nothing shape shaped the whole decision. A dial would have allowed a careful compromise. A switch demands an experiment and a judgment call, which is healthier: the experiment was one caption and one seed, rendered both ways.
 
-The result is the pair at the top of this post. Same day, same seed, same caption: the cats are recognizably *the* cats in both arms. That was the risk check, and it passed: with the latents withheld, identity survives on the vision conditioner alone. The pose freedom showed up across the following week's re-renders, where days with active briefs finally produced mid-leap and prowling cats instead of sitters.
+The result is the pair at the top of this post. Same day, same seed, same caption: the cats are recognizably *the* cats in both arms. That was the risk check, and it passed: with the latents withheld, identity survives on the vision conditioner alone. The pose freedom showed up in the re-renders that followed, where days with active briefs finally produced mid-leap and prowling cats instead of sitters.
 
 One more property worth knowing: the model **crashes** rather than degrades if a render runs with zero references. That failure mode quietly settled an architecture question. There is no configuration where the pipeline accidentally renders without the identity channel; the reference photos are load-bearing by construction.
 
@@ -54,4 +54,4 @@ A reference image is not metadata about the subject. It is a second prompt, writ
 
 The fix here was one flag, but finding it required tracing the effect backward through three layers: the render (cats sitting), the brief (asking for action), and finally the conditioning (photos saying *sit*). The bug was never in any layer's output. It was in the assumption about what a "reference" means.
 
-This post is one deep dive into the [Forecats project](/projects/forecats/), alongside its style, scheduling, and weather challenges. The identity failure mode that *motivated* the reference photos in the first place is covered in the project page's ["Two Milos" slice](/projects/forecats/).
+This post is one deep dive into the [Forecats project](/projects/forecats/), alongside its style, scheduling, and weather challenges. The reference photos exist to prevent an identity failure mode, and that one has a story of its own on the project page.

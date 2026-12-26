@@ -1,7 +1,7 @@
 ---
 title: "Nix for AI Workloads: Reproducibility at the Seams"
 description: "Nix pins your code perfectly. AI workloads are code plus weights plus drivers, and only one of those three behaves. A field report of the five seams where reproducibility actually has to be engineered."
-date: 2026-12-26
+date: 2026-12-11
 tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibility"]
 ---
 
@@ -64,7 +64,7 @@ One more practical note, because it bit repeatedly: two test suites in the same 
 
 ## What Nix actually buys
 
-The honest ledger, after a year of this:
+The honest ledger, after months of this:
 
 **Bought:** identical rebuilds of every binary and environment; one language describing the fleet and the pipeline; instant rollback of the serving host; devshells cheap enough to specialize per test suite; a deployment where "works on my machine" is a tautology rather than a hope.
 

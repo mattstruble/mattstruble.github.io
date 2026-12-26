@@ -1,7 +1,7 @@
 ---
 title: "Building a Headless, K8s-Native ML Pipeline with Nix and Open-Meteo"
 description: "How I evolved a Home Assistant integration into a robust, autonomous, and k8s-native rendering pipeline using Nix and Kubernetes."
-date: 2026-12-24
+date: 2026-11-30
 tags: ["engineering", "k8s", "nix", "gpu-scheduling", "ml-ops"]
 ---
 

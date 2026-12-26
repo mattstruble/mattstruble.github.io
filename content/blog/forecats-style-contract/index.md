@@ -1,7 +1,7 @@
 ---
 title: "The Style-Director Contract: Solving Aesthetic Inconsistency in Generative Art"
 description: "Art styles were not coming through: 'stained glass' rendered as a plain cartoon. The diagnosis was not a render knob but where the style enters the pipeline, and the fix was a contract that makes the scene writer own the medium."
-date: 2026-12-26
+date: 2026-12-18
 tags: ["engineering", "generative-art", "prompt-engineering", "style-control"]
 ---
 

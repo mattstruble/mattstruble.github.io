@@ -1,7 +1,7 @@
 ---
 title: "Derive, Don't Enumerate: Hardening a Trust Boundary"
 description: "Five review rounds, three boundary fixes, and one lesson: every enumerated guard is a second copy of a taxonomy the code already holds, and the copies drift. The fix is structural, not a longer list."
-date: 2026-12-26
+date: 2026-12-02
 tags: ["engineering", "security", "code-review", "api-design", "python"]
 ---
 

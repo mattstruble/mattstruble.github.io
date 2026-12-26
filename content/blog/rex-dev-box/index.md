@@ -1,7 +1,7 @@
 ---
 title: "A Dev Box for the Commute: Standing Up Rex on a Raspberry Pi"
 description: "I wanted to work on my homelab during my commute and from the couch, without being glued to a desk. Here's the Pi-based dev box that made that real, and the four deploy failures it took to get there."
-date: 2026-12-26
+date: 2026-12-10
 tags: ["engineering", "nixos", "homelab", "tailscale", "raspberry-pi", "deploy-rs"]
 ---
 
