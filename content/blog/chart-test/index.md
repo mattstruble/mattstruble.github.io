@@ -1,7 +1,7 @@
 ---
 title: "Chart Test"
 description: "A test page for the chart shortcode: a bar chart and a line chart, rendered with Chart.js and themed from the catppuccin CSS custom properties."
-date: 2026-12-29
+date: 2026-12-28
 tags: ["test"]
 ---
 
