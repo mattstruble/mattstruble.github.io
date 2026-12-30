@@ -16,9 +16,11 @@ cover:
 **A headless, k8s-native pipeline that transforms daily weather data into high-fidelity, themed pet art, running entirely on local GPU hardware.**
 {{< /center-quote >}}
 
-Forecats began as an upstream Home Assistant integration ([jwardbond/forecats](https://github.com/jwardbond/forecats)). While the original project provided a wonderful concept—rendering weather-themed art of household pets—it was designed for a consumer-grade smart home environment. 
+Forecats is the picture on my wall: my two cats living out that day's weather, rendered overnight on my own GPUs and delivered to an e-ink frame every morning.
 
-My work on this project was to evolve it from a "plugin" into a robust, autonomous engineering system. That meant decoupling the pipeline from high-level orchestrators, managing resource contention in a multi-tenant GPU environment, solving aesthetic drift through structured prompt engineering, preserving each pet's identity through controlled reference conditioning, and getting the trust boundaries right: what the model's license allows, and what the pipeline is allowed to publish.
+The idea is jwardbond's. His [write-up of the original](https://secondthoughts.my/posts/projects/forecats/) describes the version that started all this: a Home Assistant integration on a Raspberry Pi that calls a cloud image model (Gemini), built in a fit of manic procrastination to impress his wife. It worked, and it impressed himself, which is the best outcome a side project can have.
+
+My version keeps the idea and the screen, and changes where it runs and who owns it. The cloud API is gone: renders happen on a local open-weight model, through a `stable-diffusion.cpp` build pinned by commit, on my own GPU cluster. The plugin became an autonomous pipeline that pulls its own weather, schedules itself around the cluster's interactive workload, and publishes only what passes its own trust checks. This page is the chronicle of that fork: the architecture move, the GPU contention, the aesthetic and identity problems, the weather lie, and the license and privacy boundaries.
 
 ### Technical Stack
 * **Orchestration:** Kubernetes, Nix (for reproducible toolchains and environments)
@@ -62,15 +64,19 @@ flowchart TD
 
 The next challenge was one of quality control. Early iterations suffered from "style drift," where the generative model would prioritize the subject (the pets) over the intended artistic medium (e.g., charcoal, stained glass, or oil painting). The model treated "style" as a descriptive adjective in a prompt, which is inherently unstable.
 
-I solved this by implementing a **Style-Director Contract**. This moves style from a prompt fragment to a structured, first-class data entity. 
+Three probes found the real cause. The caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked the specificity of the term, not where it sat in the prompt. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and localized the problem one layer up: the scene-brief model invents the day's picture and had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
+
+So I moved style out of the prompt fragment and into a structured, first-class data entity: a **Style-Director Contract**.
 
 Instead of a loose string of adjectives, the pipeline uses a `Style` object that acts as a "medium persona." This persona injects high-priority, non-negotiable directives into the prompt that dictate texture, lighting, and composition rules. To ensure this contract is being honored, I established a "canonical day" testing protocol: a single, unchanging scene is rendered across all curated styles. This allows for a precise, scientific comparison of how the medium affects the output, ensuring that the "Style-Director" is actually controlling the model's aesthetic decisions.
 
-![The canonical day with its weather chip: the day's forecast rendered as a flat parchment chip, numbers column justified.](canonical-day/panel-2026-12-25-weather.png "The canonical day, with the day's weather chip.")
+Two findings shipped as deliberate imperfections. Strongly transforming styles (charcoal, film noir, stained glass) leave the cats warm-colored and recognizable on purpose: the whole point of the system is that tomorrow's panel shows *these two cats*, and a film noir panel of featureless silhouettes is technically purer and practically worthless. And the caption forbids text anywhere in the picture: the old rule that kept a weather box legible kept describing a world where the box exists, which was enough for the model to hallucinate one back.
 
 ## The Identity Problem: "Two Milos"
 
 The last quality challenge was identity preservation. The pipeline used reference photos so the rendered cats would look like the actual cats—and mostly it did. But some panels rendered both cats as the same cat: Mochi appearing with Milo's white markings. The "two Milos" problem.
+
+A third cause surfaced while chasing the same complaint from another angle. For weeks the panels were also samey, and the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The lever is binary, there is no strength dial: with the latent passthrough off, identity survived on the vision conditioner alone, verified by rendering one caption and one seed both ways.
 
 Two root causes were hiding behind each other:
 
@@ -84,6 +90,22 @@ The validation was deliberately offline. Rather than testing against the live ni
 The flagged panels themselves became the test corpus: each carries a provenance sidecar, so a flagged day can be re-rendered from its exact recorded inputs. A fix is only adopted when a side-by-side of the flagged day shows the same two cats, and the published volume is never touched by test renders.
 
 ![Three-arm comparison of the 2026-12-17 merge batch: the shipped render (left) gives both cats Milo's white markings; the middle arm applies the mirror wording with the reference latents withheld; the right arm adds the DiT preset with photos in caption order, and Mochi comes back fully ginger.](two-milos/dit-compare-17.png "Left: what shipped. Middle: mirror line, pass_to_dit=false. Right: mirror line, DiT preset.")
+
+---
+
+## The Weather Problem: A Lying Chip
+
+One December morning the panel said `Snow falling` beside `HI 12° LO 2°`. It was 11.6°C outside, and the snow was a three-hour window with a 40% peak chance. The provider's daily weather code said snow because it reports the most severe hour, and the chip's entire vocabulary was an eleven-entry map from that one word to a phrase. The pets were dressed for a blizzard.
+
+Fixing it took three things.
+
+First, deleting a zombie. A leftover hourly CronJob from an earlier deployment had been recompositing the card from live weather every hour, fighting the nightly and overwriting its work eleven times a day. It was found by forensics, not an alert: the card's pixels disagreed with the render's own provenance record, and a trio of file mtimes at :00:01 pointed at something running on the hour. The e-ink frame cannot do partial redraws, so hourly freshness forced a visible full-panel dither cycle every hour; the frame's most distracting behavior was being caused by the most volatile number on it. The policy became one pull, one composite, full day, and the hourly subsystem was deleted rather than disabled.
+
+Second, reading data the fetch already requested. The pipeline had been carrying `precipitation_probability_max`, `precipitation_sum` and `precipitation_hours` onto its weather object with no viewer-facing code reading any of them. The day's major weather is now derived from the hourly series: the most severe condition among the hours that actually received precipitation, provided those hours cover at least a fifth of the day, with the peak chance taken inside the precipitating phase rather than the day's maximum.
+
+Third, a certainty ladder with two rungs. Precipitation is stated flat at 60% peak chance or better, hedged with `chance of` below it, and bare percentages never appear on the chip. Three rungs was the alternative; it lost because nobody parses "likely" versus "possible" at 15px on e-ink, and 59% and 61% are the same forecast. The blurb is composed by deterministic code, never a model call: a re-render must reproduce the chip's bytes, and a model asked to name an hour it was never given will invent one.
+
+![The canonical day with its weather chip: the day's forecast rendered as a flat parchment chip, numbers column justified.](canonical-day/panel-2026-12-25-weather.png "The canonical day, with the day's weather chip.")
 
 ---
 
@@ -112,18 +134,15 @@ The result is more than just a picture; it is a daily, visual summary of the env
 
 ## Deep Dives
 
-Each challenge above gets a full technical write-up:
+The two challenges with the most war stories get full technical write-ups:
 
-*   [Reclaiming Idle GPUs Without Preempting Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, why no queue technology helps, the reclaim-cost ranking, and the pod that died on its own knife-edge.
-*   [The Style-Director Contract](/blog/forecats-style-contract/) — the probe sequence, the medium persona, and the canonical-day validation protocol.
-*   [Deriving a Day's Weather from Hourly Data](/blog/forecats-weather-truth/) — the zombie hourly refresh, the one-pull policy, and the weather composer.
-*   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels, and the rules that stop the next silent failure.
-*   [Reference Photos Are a Second Prompt](/blog/forecats-reference-channel/) — reference latents were composing the picture; the binary lever and the grammar of the text side.
+*   [Reclaiming Idle GPUs Without Preempting Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, the reclaim-cost ranking, and the four failures found in live operation.
+*   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels while the logs reported success, and the rules that stop the next silent failure.
 
 And beyond this project:
 
 *   [Nix for AI Workloads](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
-*   [A Dev Box for the Commute](/blog/rex-dev-box/) — how this project gets worked on from a phone: the Pi dev box, the session layer, and four deploy war stories.
+*   [A Persistent Agent Session Server on a Pi](/blog/rex-dev-box/) — the session layer this project gets worked on from: a Pi running Rex behind Tailscale Serve, declared in one flake.
 
 ***
 
