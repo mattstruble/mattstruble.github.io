@@ -43,7 +43,8 @@ claim(gpu_job):
     if any card is truly idle:            take it
     else rank loaded models by reclaimCostSeconds
         if any model is loaded-but-idle:  evict the cheapest, take it
-        else:                             decline, retry by cadence
+        else:                             decline; retry within claim budget,
+                                          then fall back to cadence
 ```
 
 "Loaded-but-idle" means the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding. The ranking value is a `reclaimCostSeconds` declared per model in the deployment chart: cold start plus a full re-prefill. There is deliberately no budget cap. Take the cheapest idle card whatever it costs, because a card being idle is itself evidence that nobody will pay the restore cost.
