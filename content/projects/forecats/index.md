@@ -1,5 +1,5 @@
 ---
-title: "Forecats: Autonomous Weather-Themed Pet Art"
+title: "Forecats"
 description: "A Christmas gift for my wife: a fully autonomous pipeline that renders our two cats living out the day's weather, on my own GPUs, delivered to an e-ink frame every morning."
 date: 2026-12-24
 tags: ["engineering", "forecats", "k8s", "nix", "gpu-scheduling", "generative-art"]
@@ -8,7 +8,7 @@ cover:
     alt: "Two cats opening presents, rendered in charcoal: rough expressive strokes, heavy smudged textures, monochromatic palette with stark white highlights."
 ---
 
-# Forecats: Autonomous Weather-Themed Pet Art
+# Forecats
 
 ![Two cats opening presents on Christmas morning, rendered in charcoal: rough expressive strokes, monochromatic palette, stark white highlights.](canonical-day/panel-2026-12-25.png "The canonical day, rendered in charcoal.")
 
@@ -20,7 +20,7 @@ My wife and I love incorporating them into everything we do, and we buy things t
 
 Last Christmas I came across jwardbond's [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats): a Home Assistant integration that renders weather-themed pictures of his cats, built in a fit of manic procrastination to impress his wife. It worked, and it impressed himself, which is the best outcome a side project can have. This year, remembering it, I knew I wanted to build the same thing for my wife.
 
-His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the whole pipeline to be mine: the weather, the models, the schedule, the publish path. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline that pulls its own weather, schedules itself around the cluster's interactive workload, and publishes what passes its own checks. This page is the chronicle of that build: the architecture move, the GPU contention, the aesthetic and identity problems, the weather lie, and what it costs to own the whole stack.
+His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the whole pipeline to be mine: the weather, the models, the schedule, the publish path. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline: it pulls its own weather, waits around the cluster's interactive workload, and publishes what passes its checks. This page is the chronicle of that build: the architecture move, the GPU contention, the weather lie, and what it costs to own the whole stack.
 
 ---
 
@@ -48,24 +48,24 @@ What I kept from those failures is the rule the scheduler enforces: a `gpu-job` 
 
 Early renders came out as outlined cartoons no matter what the day's style said: "stained glass" rendered as a plain cartoon, charcoal and ukiyo-e as the same passive cats with a different texture. The model treated style as a descriptive adjective in a prompt, which is inherently unstable.
 
-Probes found the real cause. The caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked the specificity of the term, not where it sat in the prompt. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and localized the problem one layer up: the scene-brief model invents the day's picture and had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
+Probes found the real cause: the caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked how specific the term was, wherever it sat. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and localized the problem one layer up: the scene-brief model invents the day's picture and had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
 
 So I moved style out of the prompt fragment and into a first-class data entity, a style-director contract: the pipeline carries a `Style` object with concrete directives for how the picture is made, and the scene writer conceives the day in that medium instead of being handed a two-word label. Rendering one canonical day per style is how I check it. It's the only way to tell whether a style change actually landed.
 
-Two findings shipped as deliberate imperfections. Strongly transforming styles (monochrome, charcoal, film noir, stained glass) leave the cats warm-colored and recognizable on purpose: the whole point of the system is that tomorrow's panel shows *these two cats*, and a film noir panel of featureless silhouettes is technically purer and practically worthless. And the caption forbids text anywhere in the picture: the old rule that kept a weather box legible kept describing a world where the box exists, which was enough for the model to hallucinate one back.
+I shipped two findings as deliberate imperfections. Strongly transforming styles (monochrome, charcoal, film noir, stained glass) leave the cats warm-colored and recognizable on purpose: the whole point of the system is that tomorrow's panel shows *these two cats*, and a film noir panel of featureless silhouettes is technically purer and practically worthless. And the caption forbids text anywhere in the picture: the old rule that kept a weather box legible kept describing a world where the box exists, which was enough for the model to hallucinate one back.
 
 ## Two Milos
 
 The pipeline used reference photos so the rendered cats would look like the actual cats, and mostly it did. But some panels rendered both cats as the same cat: Mochi appearing with Milo's white markings. The "two Milos" problem.
 
-A parallel bug surfaced from a different complaint: for weeks the panels were samey, whatever the brief asked for, and the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The lever is binary, there is no strength dial: with the latent passthrough off, identity survived on the vision conditioner alone, verified by rendering one caption and one seed both ways.
+A parallel bug surfaced from a different complaint: for weeks the panels were samey, whatever the brief asked for, and the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. There is no strength dial, only the on and the off, so I verified the off by rendering one caption and one seed both ways: identity survived on the vision conditioner alone.
 
 Two root causes were hiding behind each other:
 
 1. Negated identity lines. Mochi's identity line used negations ("no white markings"). Diffusion models don't handle negation well: the token "white" still injects the feature it was meant to remove. The line meant to protect Milo's markings was painting them onto Mochi.
 2. Static photo order. The reference photos never rotated with the caption's mention order, so the model's attention consistently anchored on the same identity.
 
-The fix had two levers. First, mirror wording: Mochi's line now names Milo's white features feature-for-feature, described as ginger instead (muzzle, chest, paws), so no "white" token appears in his line at all. Negations moved out of the caption and into the model's consistency rules. Second, caption-order photo passing: the reference photos now rotate with the identity order, so photo order matches mention order.
+I fixed it with two changes. First, mirror wording: Mochi's line now names Milo's white features feature-for-feature, described as ginger instead (muzzle, chest, paws), so no "white" token appears in his line at all. Negations moved out of the caption and into the model's consistency rules. Second, caption-order photo passing: the reference photos now rotate with the identity order, so photo order matches mention order.
 
 The validation was deliberately offline. Rather than testing against the live nightly, I ran a six-day merge batch on the GPU cluster from edited captions and exact inference arguments, per day a baseline arm, a mirror-wording arm, and a conditioning arm, assembled into side-by-side composites. The published panels were never touched by tests; changes only ship to the nightly after a review batch passes owner review.
 
@@ -81,7 +81,7 @@ One December morning the panel said `Snow falling` beside `HI 12° LO 2°`. It w
 
 Fixing it took three things.
 
-First, deleting a zombie. A leftover hourly CronJob from an earlier deployment had been recompositing the card from live weather every hour, fighting the nightly and overwriting its work eleven times a day. It was found by forensics, not an alert: the card's pixels disagreed with the render's own provenance record, and a trio of file mtimes at :00:01 pointed at something running on the hour. The e-ink frame can't do partial redraws, so hourly freshness forced a visible full-panel dither cycle every hour; the frame's most distracting behavior was being caused by the most volatile number on it. The policy became one pull, one composite, full day, and the hourly subsystem was deleted rather than disabled.
+First, deleting a zombie. A leftover hourly CronJob from an earlier deployment had been recompositing the card from live weather every hour, fighting the nightly and overwriting its work eleven times a day. I found it by comparing artifacts: the card's pixels disagreed with the render's own provenance record, and a trio of file mtimes at :00:01 pointed at something running on the hour. The e-ink frame can't do partial redraws, so hourly freshness forced a visible full-panel dither cycle every hour; the frame's most distracting behavior was being caused by the most volatile number on it. I settled on one pull, one composite, full day, and the hourly subsystem is gone.
 
 Second, reading data the fetch already requested. The pipeline had been carrying `precipitation_probability_max`, `precipitation_sum` and `precipitation_hours` onto its weather object with no viewer-facing code reading any of them. The day's major weather is now derived from the hourly series: the most severe condition among the hours that actually received precipitation, provided those hours cover at least a fifth of the day, with the peak chance taken inside the precipitating phase rather than the day's maximum.
 
@@ -93,19 +93,17 @@ Third, a certainty ladder with two rungs. Precipitation is stated flat at 60% pe
 
 ## Auditing What You Ship
 
-Owning the whole pipeline means owning its failure modes, including the privacy ones. Two leaks were found by measuring what the pipeline actually shipped rather than what I intended it to ship. The reference photos' EXIF survived the format-conversion step in the publish path, so every published reference photo carried GPS coordinates resolving to my home address. And the provenance sidecar keyed its payload log by fetched URL, so the nightly had been publishing a private calendar feed's credential to an HTTP-served volume every night. The probes are now load-bearing, run against the output files rather than the sources.
+Owning the whole pipeline means owning its failure modes, including the privacy ones. Two leaks were found by measuring what the pipeline actually shipped rather than what I intended it to ship. The reference photos' EXIF survived the format-conversion step in the publish path, so every published reference photo carried GPS coordinates resolving to my home address. And the provenance sidecar keyed its payload log by fetched URL, so the nightly had been publishing a private calendar feed's credential to an HTTP-served volume every night. The probes now run against the output files.
 
-Both audits produced the same habit: I verify privacy controls on the artifact they produce, and I enumerate every sink a leaked value reaches, not just the one I noticed. This is the tax on running everything yourself: there is no vendor boundary to hide behind, so the leaks are yours to find.
+Both audits produced the same habit: I verify privacy controls on the artifact they produce, and I enumerate every sink a leaked value reaches. This is the tax on running everything yourself: there is no vendor boundary to hide behind, so the leaks are yours to find.
 
 ---
 
 ## Christmas Morning
 
-Today, Forecats is a fully autonomous loop. Every morning the cluster wakes, checks the weather, consults the Style-Director, renders a panel, and delivers it to the e-ink frame. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building: one page, two jobs.
+Today, Forecats is a fully autonomous loop. The nightly CronJob fires at 03:00, pulls the weather, consults the Style-Director, and renders the panel to the e-ink frame before I'm awake. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
 
-On Christmas morning the frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house, on hardware I chose, from models I chose. The months of work were for that moment. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
-
-That is the whole point of the homelab, actually. The GPUs, the Nix, the scheduler: none of it matters except what it puts on the wall.
+On Christmas morning the frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house. The months of work were for that moment. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
 
 ---
 
@@ -119,7 +117,7 @@ The two challenges with the most war stories get full technical write-ups:
 And beyond this project:
 
 *   [Nix for AI Workloads](/blog/nix-and-ai/) — the five seams (drivers, sandbox, GC, weights, cluster artifacts) where reproducibility gets engineered.
-*   [A Persistent Agent Session Server on a Pi](/blog/rex-dev-box/) — the session layer this project gets worked on from: a Pi running Rex behind Tailscale Serve, declared in one flake.
+*   [A Persistent Agent Session Server on a Pi](/blog/rex-dev-box/), the session layer this project gets worked on from: a Pi running Rex behind Tailscale Serve, declared in one flake.
 
 ***
 

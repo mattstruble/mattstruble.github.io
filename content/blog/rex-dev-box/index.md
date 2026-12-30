@@ -1,6 +1,6 @@
 ---
 title: "A Persistent Agent Session Server on a Pi"
-description: "The nightly render used to be a laptop I babysat, morning and night. Now my agent sessions live on a Pi behind Rex, reachable from my phone in one tab. What that unlocked, the module that stands it up, and the deploy failures worth telling."
+description: "The nightly render used to be a laptop I babysat, morning and night. Now my agent sessions live on a Pi behind Rex, reachable from my phone in one tab. How I moved the nightly render onto a Pi, and what four failed deploys taught me."
 date: 2026-12-10
 tags: ["engineering", "nixos", "homelab", "tailscale", "raspberry-pi", "deploy-rs"]
 ---
@@ -13,9 +13,9 @@ Moving the work to a box that is always on and reachable from my phone ended tha
 
 Three parts:
 
-1. **A small always-on host that isn't my workstation.** A Raspberry Pi 4 with 8 GB. Cheap, silent, low-power, always running.
-2. **Rex as the session layer.** Rex is an agent-session server (Superlogical); its NixOS module gives me a login server that my devices connect to and resume work through.
-3. **Tailscale for reachability.** The login server is published over Tailscale Serve, so the endpoint is HTTPS and reachable from anywhere, with identity handled by the tailnet: my phone and my Mac both arrive as me, via GitHub login.
+1. A small always-on host that isn't my workstation. A Raspberry Pi 4 with 8 GB. Cheap, silent, low power.
+2. Rex as the session layer. Rex is an agent-session server (Superlogical); its NixOS module gives me a login server that my devices connect to and resume work through.
+3. Tailscale for reachability. The login server is published over Tailscale Serve, so the endpoint is HTTPS and reachable from anywhere, with identity handled by the tailnet: my phone and my Mac both arrive as me, via GitHub login.
 
 The Pi runs a full NixOS config managed the same way as the rest of my fleet: one flake, deployed with deploy-rs, no hand-edited state. The whole thing hangs off one role module with slices:
 
@@ -35,11 +35,11 @@ The Pi runs a full NixOS config managed the same way as the rest of my fleet: on
 
 With socket activation the box sits idle with nothing running as root until I connect. The `rex`, `tailscale` and `humanSetup` slices all default to a single `struble.devbox.enable` flag, so the role alone is the whole devbox, and a fleet host that wants one slice takes that slice's own option. The principal is a tailnet identity (`tailscale:mattstruble@github`), which is why there is no password anywhere in this setup.
 
-Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran, which used to be dead time I couldn't use.
+Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran.
 
 ## Why not just SSH
 
-Anyone can ssh into a Pi from a phone, and that shape is its own tax, the terminal app, the keys, the background process that dies when the phone locks. Rex gives all of that for free. The ssh is built in, the sessions stay alive on the box, and the interface keeps multiple tabs and panes open that hold your spot between devices. When I open the Mac in the evening the session is sitting exactly where the phone left it, and checking on the nightly means going to the same tab instead of fiddling with ssh and background processes.
+Anyone can ssh into a Pi from a phone. The tax is the terminal app, the keys, and the background process that dies when the phone locks. Rex gives all of that for free. The ssh is built in, the sessions stay alive on the box, and the interface keeps multiple tabs and panes open that hold your spot between devices. When I open the Mac in the evening the session is sitting exactly where the phone left it, and checking on the nightly means going to the same tab instead of fiddling with ssh and background processes.
 
 ## Boring days
 
@@ -65,4 +65,4 @@ The Pi has no RTC. The firmware starts the clock at the image's build timestamp 
 
 ## Where this is headed
 
-The dev box is slice one. The direction is agents that run on the cluster itself, not on a box I log into: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. The point of all that isolation is agents I do not have to babysit. They run behind Rex, the same simple interface I use today, with the safety and the failure contained outside the pod instead of in my worry. Nothing ships until the sandbox runtime and the output check pass the human gates first. The Pi in front of me is step one, and it's running tonight's render.
+The dev box is slice one. The direction is agents that run on the cluster itself: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. The point of all that isolation is agents I do not have to babysit. They run behind Rex, the same simple interface I use today. Nothing ships until the sandbox runtime and the output check pass the human gates first. The Pi in front of me is step one, and it's running tonight's render.
