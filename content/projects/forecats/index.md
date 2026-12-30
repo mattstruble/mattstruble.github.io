@@ -1,6 +1,6 @@
 ---
 title: "Forecats: Autonomous Weather-Themed Pet Art"
-description: "A headless, k8s-native pipeline that transforms daily weather data into high-fidelity, themed pet art, running entirely on local GPU hardware."
+description: "A Christmas gift for my wife: a fully autonomous pipeline that renders our two cats living out the day's weather, on my own GPUs, delivered to an e-ink frame every morning."
 date: 2026-12-24
 tags: ["engineering", "forecats", "k8s", "nix", "gpu-scheduling", "generative-art"]
 cover:
@@ -16,11 +16,15 @@ cover:
 **A headless, k8s-native pipeline that transforms daily weather data into high-fidelity, themed pet art, running entirely on local GPU hardware.**
 {{< /center-quote >}}
 
-Forecats is the picture on my wall: my two cats living out that day's weather, rendered overnight on my own GPUs and delivered to an e-ink frame every morning.
+Here are my two cats:
 
-The idea and the original implementation are jwardbond's: his [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats) describe the version that started all this: a Home Assistant integration on a Raspberry Pi that calls a cloud image model (Gemini), built in a fit of manic procrastination to impress his wife. It worked, and it impressed himself, which is the best outcome a side project can have.
+![Milo](cats/milo.jpg "Milo.") ![Mochi](cats/mochi.jpg "Mochi.")
 
-My version keeps the idea and the screen, and changes where it runs and who owns it. The cloud API is gone: renders happen on a local open-weight model, through a `stable-diffusion.cpp` build pinned by commit, on my own GPU cluster. The plugin became an autonomous pipeline that pulls its own weather, schedules itself around the cluster's interactive workload, and publishes only what passes its own trust checks. This page is the chronicle of that fork: the architecture move, the GPU contention, the aesthetic and identity problems, the weather lie, and the license and privacy boundaries.
+My wife and I love incorporating them into everything we do, and we buy things that remind us of them. So this Christmas I wanted to build the house something that was all about them: a rendered picture of the two of them living out that day's weather, produced overnight by machines in my house and delivered to the e-ink frame on the wall every morning. Forecats is a Christmas gift.
+
+Last Christmas I came across jwardbond's [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats): a Home Assistant integration that renders weather-themed pictures of his cats, built in a fit of manic procrastination to impress his wife. It worked, and it impressed himself, which is the best outcome a side project can have. This year, remembering it, I knew I wanted to build the same thing for my wife.
+
+His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the whole pipeline to be mine: the weather, the models, the schedule, the publish path. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline that pulls its own weather, schedules itself around the cluster's interactive workload, and publishes what passes its own checks. This page is the chronicle of that build: the architecture move, the GPU contention, the aesthetic and identity problems, the weather lie, and what it costs to own the whole stack.
 
 ### Technical Stack
 * **Orchestration:** Kubernetes, Nix (for reproducible toolchains and environments)
@@ -109,26 +113,21 @@ Third, a certainty ladder with two rungs. Precipitation is stated flat at 60% pe
 
 ---
 
-## The Trust Problem: Licensing and the Shipped Artifact
+## Auditing What You Ship
 
-Two constraints shaped the pipeline before any of the quality work: the model's license, and what the pipeline was allowed to publish.
+Owning the whole pipeline means owning its failure modes, including the privacy ones. Two leaks were found by measuring what the pipeline actually shipped rather than what I intended it to ship. The reference photos' EXIF survived the format-conversion step in the publish path, so every published reference photo carried GPS coordinates resolving to my home address. And the provenance sidecar keyed its payload log by fetched URL, so the nightly had been publishing a private calendar feed's credential to an HTTP-served volume every night. The probes are now load-bearing, run against the output files rather than the sources.
 
-**The license bake-off.** The image model runs on hardware it was not designed for and produces art the license follows into the output. The candidate pool was evaluated with one rule: read the LICENSE file, never the metadata tag. One candidate's license excluded the household's country entirely; another permitted the use only with content filtering or human review before display, which is incompatible with an unattended nightly render by design. The selected model's license carried the same territorial exclusion, so the vendor was contacted directly, and written authorization was obtained that excepts exactly one clause: the territorial restriction. Every other obligation still binds, and each one became a named engineering constraint rather than a paragraph in an email: the serving endpoint stays on the private network rather than becoming a public generation API, outputs stay traceable to their inputs through the provenance sidecar, and the served page carries a notice that the images are generated and restricted to personal use, with a reporting address for problems.
-
-**Auditing the artifact, never the intent.** Two privacy leaks were found by measuring what the pipeline actually shipped:
-
-1. **The reference photos' EXIF.** Stripping EXIF from the source photos was asserted, but the format-conversion step in the publish path preserved it: every published reference photo carried GPS coordinates resolving to a home address. The probe is now load-bearing, run against the output files (`exiftool` on the derived artifact), not the source.
-2. **The provenance sidecar.** After fixing a refusal that quoted a private calendar feed's URL, the follow-up question was what *else* that value reached. The sidecar keyed its payload log by fetched URL, so the nightly had been publishing a credential to an HTTP-served volume every night. The rule that bought: enumerate every sink a leaked value reaches, not just the one you noticed.
-
-Both audits produced the same discipline: **a privacy control is verified on the artifact it produces, and a fact obtained under one purpose does not quietly transfer to another.**
+Both audits produced the same discipline: a privacy control is verified on the artifact it produces, and a fact obtained under one purpose does not quietly transfer to another. This is the tax on running everything yourself: there is no vendor boundary to hide behind, so the leaks are yours to find. I would take that trade for the autonomy every time.
 
 ---
 
-## The Result: A Daily Arc
+## The Result: Christmas Morning
 
-Today, Forecats is a fully autonomous loop. Every morning, the cluster wakes, checks the weather, consults the Style-Director, and renders a high-fidelity panel that is delivered to an e-ink frame in the house. 
+Today, Forecats is a fully autonomous loop. Every morning the cluster wakes, checks the weather, consults the Style-Director, renders a panel, and delivers it to the e-ink frame. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building: one page, two jobs.
 
-The result is more than just a picture; it is a daily, visual summary of the environment, rendered with a level of consistency and artistic intent that only a purpose-built, autonomous pipeline can achieve.
+The months of work made Christmas morning incredibly special. The frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house, on hardware I chose, from models I chose. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
+
+That is the whole point of the homelab, actually. The GPUs, the Nix, the scheduler: none of it matters except what it puts on the wall.
 
 ---
 
