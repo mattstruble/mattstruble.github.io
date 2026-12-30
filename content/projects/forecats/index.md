@@ -18,7 +18,7 @@ Here are my two cats:
 
 My wife and I love incorporating them into everything we do, and we buy things that remind us of them. So this Christmas I wanted to build the house something that was all about them: a rendered picture of the two of them living out that day's weather, produced overnight by machines in my house and delivered to the e-ink frame on the wall every morning. Forecats is a Christmas gift.
 
-Last Christmas I came across jwardbond's [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats): a Home Assistant integration that renders weather-themed pictures of his cats, built in a fit of manic procrastination to impress his wife. It worked, and it impressed himself, which is the best outcome a side project can have. This year, remembering it, I knew I wanted to build the same thing for my wife.
+Last Christmas I came across jwardbond's [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats): a Home Assistant integration that renders weather-themed pictures of his cats, built in a fit of manic procrastination to impress his wife. It worked, if not on his wife. He impressed himself, which is the best outcome a side project can have. This year, remembering it, I knew I wanted to build the same thing for my wife.
 
 His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the whole pipeline to be mine: the weather, the models, the schedule, the publish path. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline: it pulls its own weather, waits around the cluster's interactive workload, and publishes what passes its checks. This page is the chronicle of that build: the architecture move, the GPU contention, the weather lie, and what it costs to own the whole stack.
 
@@ -28,7 +28,7 @@ His version ran on a cloud image model inside a smart-home plugin. Mine runs on 
 
 I didn't want the render depending on my Home Assistant box staying up. It shouldn't have to. The original integration was tightly coupled to the Home Assistant ecosystem, so a weekend of smart-home maintenance or an API hiccup meant no panel, and HA also couldn't reasonably hold CUDA, the model weights, and the text encoders.
 
-So I moved the pipeline onto its own Nix-managed k8s architecture. The toolchain, from the `stable-diffusion.cpp` binary to the Python environment, is declared and reproducible, and the pipeline runs as a native Kubernetes `CronJob` on the TITANs in my cluster, pulling weather directly from Open-Meteo and managing its own lifecycle. The consequence I care about is observable: if HA is down for a weekend, the panel still renders.
+So I moved the pipeline onto its own Nix-managed k8s architecture. The toolchain, from the `stable-diffusion.cpp` binary to the Python environment, is declared and reproducible, and the pipeline runs as a native Kubernetes `CronJob` on the TITANs in my cluster, pulling weather directly from Open-Meteo and managing its own lifecycle. If HA is down for a weekend, the panel still renders.
 
 The engine itself is pinned to the commit the panels were validated against, named once so the fetch and the version string can't disagree about which build this is:
 
@@ -48,7 +48,7 @@ What I kept from those failures is the rule the scheduler enforces: a `gpu-job` 
 
 Early renders came out as outlined cartoons no matter what the day's style said: "stained glass" rendered as a plain cartoon, charcoal and ukiyo-e as the same passive cats with a different texture. The model treated style as a descriptive adjective in a prompt, which is inherently unstable.
 
-Probes found the real cause: the caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked how specific the term was, wherever it sat. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and localized the problem one layer up: the scene-brief model invents the day's picture and had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
+Probes found the real cause: the caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked the specificity of the term: the more specific the term, the closer the render followed it, wherever it sat. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and localized the problem one layer up: the scene-brief model invents the day's picture and had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
 
 So I moved style out of the prompt fragment and into a first-class data entity, a style-director contract: the pipeline carries a `Style` object with concrete directives for how the picture is made, and the scene writer conceives the day in that medium instead of being handed a two-word label. Rendering one canonical day per style is how I check it. It's the only way to tell whether a style change actually landed.
 
@@ -69,7 +69,7 @@ I fixed it with two changes. First, mirror wording: Mochi's line now names Milo'
 
 The validation was deliberately offline. Rather than testing against the live nightly, I ran a six-day merge batch on the GPU cluster from edited captions and exact inference arguments, per day a baseline arm, a mirror-wording arm, and a conditioning arm, assembled into side-by-side composites. The published panels were never touched by tests; changes only ship to the nightly after a review batch passes owner review.
 
-The flagged panels themselves became the test corpus: each carries a provenance sidecar, so a flagged day can be re-rendered from its exact recorded inputs. A fix is only adopted when a side-by-side of the flagged day shows the same two cats, and the published volume is never touched by test renders.
+The flagged panels themselves became the test corpus: each carries a provenance sidecar, so a flagged day can be re-rendered from its exact recorded inputs. A fix is only adopted when a side-by-side of the flagged day shows the same two cats.
 
 ![Three-arm comparison of the 2026-12-17 merge batch: the shipped render (left) gives both cats Milo's white markings; the middle arm applies the mirror wording with the reference latents withheld; the right arm adds the DiT preset with photos in caption order, and Mochi comes back fully ginger.](two-milos/dit-compare-17.png "Left: what shipped. Middle: mirror line, pass_to_dit=false. Right: mirror line, DiT preset.")
 
@@ -109,7 +109,7 @@ On Christmas morning the frame refreshed, and the picture was there: our two cat
 
 ## Deep Dives
 
-The two challenges with the most war stories get full technical write-ups:
+Two of these got full technical write-ups:
 
 *   [Reclaiming Idle GPUs Without Preempting Live LLM Sessions](/blog/forecats-resource-contention/) — the seam the render lives in, the re-prefill measurement, the reclaim-cost ranking, and the four failures found in live operation.
 *   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels while the logs reported success, and the rules that stop the next silent failure.

@@ -7,7 +7,7 @@ tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibili
 
 I fell in love with Nix through my dotfiles. nix-darwin kept my work laptop and my personal laptop identical, and the declarative approach took the guesswork out of keeping anything in sync. It became a godsend on the homelab: instead of lengthy, fragile Ansible scripts, everything was declared, and rebuilding from scratch was never scary because the declaration was the truth. Git kept a permanent ledger of every change, and a broken nightly upgrade was a rollback.
 
-So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. What I did not expect was how much of AI's reproducibility problem Nix would leave unsolved, and how much debugging the declaration would save when it did. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers, and the sandbox you build in are where the guarantees stop, and this post is about those three, from a pipeline that renders generative art nightly on CUDA hardware under NixOS.
+So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers, and the sandbox you build in are where the guarantees stop, and this post is about those three, from a pipeline that renders generative art nightly on CUDA hardware under NixOS.
 
 ## The 15-second render that took 1,600 seconds
 
@@ -28,7 +28,7 @@ ldd ./sd-cli | grep -i libcuda
 # libcuda.so.1 => /run/opengl-driver/lib/libcuda.so.1
 ```
 
-I caught this one the same way I caught everything else that month: auditing rendered panels against what I expected, then tracing the error through the logs. The fix was a config change, and that is the part worth keeping. When everything is declared and readable, the debug path is short.
+I caught this one the same way I caught everything else that month: auditing rendered panels against what I expected, then tracing the error through the logs. The fix was a config change, because everything is declared and readable.
 
 ## The weights that wouldn't pin
 
@@ -92,13 +92,12 @@ The flake CLI needs `--impure` where the `nix-shell` config file does not, and `
 
 ## What Nix buys
 
-The honest ledger, after months of this. What it bought:
+What I actually got for it, after months:
 
 * identical rebuilds of every binary and environment
 * one language describing the fleet and the pipeline
 * instant rollback of the serving host
 * devshells cheap enough to specialize per test suite
-* the serving host rebuilds identically every time
 * agents that can read my stack: `nix run` hands an agent one-off commands without installing anything into an OS that then needs maintaining, and the declaration is context it can read
 
 What it didn't buy: the weights still move under the store's guarantees, the drivers still mismatch silently, and I still verify artifacts by hand. Those need the discipline above, and they would need it in any system. What Nix changes is where the boundary sits: inside the store, rebuilds stop being interesting, and the bugs I actually had were all past that line.

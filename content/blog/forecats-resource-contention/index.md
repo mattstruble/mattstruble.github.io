@@ -1,6 +1,6 @@
 ---
 title: "Reclaiming Idle GPUs Without Preempting Live LLM Sessions"
-description: "A nightly render has to exist by the morning e-ink refresh, on a cluster that never goes idle because coding agents run overnight. Agentic sessions leave natural gaps; the design slips the render into them, and the measurement that keeps it honest is what the client pays when you interrupt mid-flight."
+description: "My nightly render has to exist by the morning e-ink refresh, on a cluster that never goes idle. Agentic sessions leave natural gaps; I built a scheduler that slips the render into them, and the measurement that keeps it honest is what the client pays when I interrupt mid-flight."
 date: 2026-12-01
 tags: ["engineering", "gpu-scheduling", "k8s", "llm-ops", "resource-contention"]
 ---
@@ -24,7 +24,7 @@ I also measured the wrong thing. The intuition behind preemption was "the model 
 
 So interrupting a coding run to win a GPU costs the run 54 to 300 seconds, to buy a render measured at 68-74 seconds with one reference photo and 141-145 with two.
 
-There is a subtler point I only saw after the numbers. The render is idempotent and re-runnable; a render that fails can simply be retried the next night. An agent turn that dies mid-stream loses hours of work.
+The render is idempotent and re-runnable; a render that fails can simply be retried the next night. An agent turn that dies mid-stream loses hours of work.
 
 {{< center-quote >}}
 **The cost of preempting an LLM session shows up as the client's re-prefill, and that is the number to measure.**
@@ -55,7 +55,7 @@ Three more decisions fell out of the same rule:
 
 1. No priority queue. Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
 2. Missed nights are retried by the CronJob's next run instead of escalating into eviction. The job runs every 30 minutes and no-ops once the panel exists, and `Skipped` is a first-class pipeline outcome with a freshness artifact that makes a stopped pipeline visible.
-3. The client sees a slow wake instead of a crash. The serving layer's `sendLoadingState` streams loading remarks into the reasoning field while a model reloads, so a reclaimed model's next request looks exactly like any other cold start.
+3. A reclaimed model's next request looks exactly like any other cold start. The serving layer's `sendLoadingState` streams loading remarks into the reasoning field while a model reloads, so zero client changes were needed.
 
 ## The scan that missed the render pod
 
@@ -69,7 +69,7 @@ The fix added a third workload category: a pod that holds a card without being a
 
 Even with correct categories, "idle" has a hole. The idle signal is scraped every 2 seconds, so between observed idle and unload issued, a request can arrive. I tried to close that window in the claiming layer and could not, because the claiming layer does not route traffic. Only the router can, because the router holds the connections and the queue.
 
-The serving layer's unload API is what makes "never interrupt mid-stream" actually true rather than mostly true, and it was missing from the pinned serving binary, which made a version bump a prerequisite. That binary carries every agent's traffic, which made it the riskiest item in the plan, and the reason the bump was scheduled deliberately rather than opportunistically.
+The serving layer's unload API is what makes "never interrupt mid-stream" true; it was missing from the pinned serving binary, so a version bump was a prerequisite. That binary carries every agent's traffic, so I scheduled the bump instead of doing it ad hoc.
 
 ## Finished pods holding cards
 
@@ -89,7 +89,7 @@ For the next person with an OOMKilled render pod, here is the reading order and 
 journalctl -k | grep "Killed process"
 ```
 
-A file-backed OOM is a page-cache problem; a memfd OOM is a limit-sizing problem. Two kills with different shmem totals (here, 10.8 GiB, then 14.7 GiB under the raised limit) mean the second load stage had not begun the first time, so a limit sized from the first kill undersizes the pipeline's real peak. The solution: size the limit from the kernel's own numbers, the observed peak shmem plus the next load stage's resident addition, with margin. That is where 24 Gi came from.
+A file-backed OOM is a page-cache problem and a memfd OOM is a limit-sizing problem, so two kills with different shmem totals mean the second load stage had not begun the first time, and a limit sized from the first kill undersizes the pipeline's real peak. The solution: size the limit from the kernel's own numbers, the observed peak shmem plus the next load stage's resident addition, with margin. That is where 24 Gi came from.
 
 ## Verified live
 
@@ -102,4 +102,4 @@ The design was verified on the real host with both cards loaded, one serving a l
 
 The render takes cards when they are genuinely idle, it waits when they are not, and the reclaimed models wake on demand and pick their conversations back up. The whole thing costs a coding session a few minutes it never noticed.
 
-The thing I would hand anyone building a scheduler that interrupts interactive work: measure what the client pays on resume, the re-prefill and the cache rebuild and the lost context. I picked preemption because reload time looked cheap, and reload time was not the cost. My first implementation also picked the wrong victim, which is why the cost is declared per model instead of guessed per eviction. The measurement took an afternoon, and it changed the architecture.
+The thing I would hand anyone building a scheduler that interrupts interactive work is my own mistake: I picked preemption because reload time looked cheap, and reload time was not the cost. My first implementation also picked the wrong victim, which is why the cost is declared per model instead of guessed per eviction. The measurement took an afternoon, and it changed the architecture.

@@ -7,7 +7,7 @@ tags: ["engineering", "debugging", "observability", "silent-failures", "generati
 
 The panel on my wall is generated fresh every morning: a scene brief written by a local LLM, rendered into weather-themed art of my two cats. For three weeks, every one of those panels was actually produced by a hardcoded lookup table.
 
-Nothing failed and nothing errored: the pipeline reported success every night and the panel published every morning, so there was nothing to see. I found it myself, the slow way: I had built the website partly to watch the renders, and one morning I was reviewing the gallery for inconsistencies when I noticed the panels looked samey and the same activity recurring on consecutive days, when the rotation owed each scene a twenty-day gap. I went in expecting a model-quality problem and found a masquerade instead, and my own A/B test had been measuring the table the whole time.
+Nothing failed and nothing errored: the pipeline reported success every night and the panel published every morning, so there was nothing to see. I found it myself, the slow way: I had built the website partly to watch the renders, and one morning I was reviewing the gallery for inconsistencies when I noticed the panels looked samey and the same activity recurring on consecutive days, when the rotation was supposed to leave twenty days between scenes. I went in expecting a model-quality problem and found a masquerade instead, and my own A/B test had been measuring the table the whole time.
 
 ![Two cats stealing a pie, rendered in film noir style: the first panel published after the generator's real output was restored.](anchor.png "Published after the fix: the generator's actual output, not the table.")
 
@@ -17,13 +17,13 @@ The scene brief, the textual description the image model renders, comes from a s
 
 The revert edited a comment-anchored string in a config file: a search-and-replace whose search text was a comment line that had itself been edited at some point. The replace matched nothing, changed nothing, and printed success anyway. I trusted the success message, because until that week I had never had a reason not to.
 
-From that night on, three things compounded:
+From that night on, three things were at work:
 
 1. Every render sent the brief to the think variant.
 2. The think variant spends its token budget on reasoning and returns empty text for the actual answer. I measured it directly afterward: 0/4 parseable briefs at two different token budgets, against 4/4 for the non-think variant at 0.5-0.7s warm.
 3. The pipeline received `None`, fell back to the deterministic table keyed by sky and day, and published.
 
-The part that got me was that the A/B "think" arm in the original comparison had also been hitting the fallback table. Which means the comparison never measured the think variant at all, and the day the two arms rendered identically was the day the masquerade became catchable. I had the evidence in front of me and read it as "the variant makes no difference."
+The part that got me was that the A/B "think" arm in the original comparison had also been hitting the fallback table. Which means the comparison never measured the think variant at all. Both arms were hitting the table, which is why they rendered identically, and that's when the masquerade became catchable. I had the evidence in front of me and read it as "the variant makes no difference."
 
 What frustrated me most was that a measurement I'd trusted for weeks turned out to be wrong, and that one grep would have caught the whole thing.
 
@@ -37,7 +37,7 @@ Three changes came out of it, and I still use all three:
 grep -r "old-value" . && echo "STILL THERE" || echo "replaced"
 ```
 
-* The fallback path now instruments itself. Identical briefs across runs were the only clue I had; a fallback that logs nothing reads as the model being bland. The table now prints its own name into the render's output, so two identical panels read as an outage in the log:
+* The fallback path now instruments itself. Identical briefs across runs were the only clue I had; a fallback that logs nothing looks like a model with no ideas. The table now prints its own name into the render's output, so two identical panels read as an outage in the log:
 
 ```python
 print(f"scene: table fallback ({why})")
@@ -63,7 +63,7 @@ I never give up, and I never save anything for the swim back. That's the mantra 
 
 The caption carried a rule forbidding one category of attire, but the activity generator, a separate model call that writes the clothing, never saw the rule, and dressed a cat accordingly. I moved the rule into the prompt of the stage that actually writes the clothing.
 
-A validation guard meant to reject floating cats used a pattern that also matched "paws waving in the air", a phrase the system's own rotation list produced, so days fell back to the table because the guard rejected the phrase rather than because the model misbehaved. Guards now get adversarial testing against the corpus they will judge, including the corpus they themselves generate.
+A validation guard meant to reject floating cats used a pattern that also matched "paws waving in the air", a phrase the system's own rotation list produced, so days fell back to the table because the guard rejected the phrase rather than because the model misbehaved. I now test guards against the corpus they will judge, including the phrases my own rotation list produces.
 
 The answer format grew a field, answers got longer, and the output started truncating against a fixed `max_tokens` without saying so. The strict parser threw the truncated text away and the table published, so I added a length check against the cap.
 
@@ -71,6 +71,6 @@ The answer format grew a field, answers got longer, and the output started trunc
 
 ## Final Thoughts
 
-All five incidents had the same shape: the outputs were plausible, so nothing alerted. A table-driven panel just reads as a bland day, and I'd have called it taste drift too.
+All five incidents had the same shape: the outputs were plausible, so nothing alerted. A table-driven panel just looks like a slow day, and I'd have called it taste drift too.
 
-The rule I'd hand anyone running a pipeline with fallbacks comes from one specific morning: I saw two panels back-to-back on the site and questioned why they were identical. Instrument the fallback path as loudly as the failure it shields. The fallback table is still there, and it should be: it exists so that a model outage costs a boring panel instead of a broken morning. It just announces itself now, every time it catches something.
+The rule I'd hand anyone running a pipeline with fallbacks comes from one specific morning: I saw two panels back-to-back on the site and questioned why they were identical. Instrument the fallback path as loudly as the failure it shields. The fallback table is still there, and it should be: when the model is down, the wall keeps a boring panel and nobody's morning breaks. It just announces itself now, every time it catches something.

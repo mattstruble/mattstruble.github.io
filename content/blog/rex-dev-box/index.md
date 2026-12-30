@@ -1,13 +1,13 @@
 ---
 title: "A Persistent Agent Session Server on a Pi"
-description: "The nightly render used to be a laptop I babysat, morning and night. Now my agent sessions live on a Pi behind Rex, reachable from my phone in one tab. How I moved the nightly render onto a Pi, and what four failed deploys taught me."
+description: "The nightly render used to be a laptop I babysat, morning and night. Now my agent sessions live on a Pi behind Rex, reachable from my phone in one tab. How I moved the nightly render onto a Pi, and what four failed deploys cost."
 date: 2026-12-10
 tags: ["engineering", "nixos", "homelab", "tailscale", "raspberry-pi", "deploy-rs"]
 ---
 
 For the first weeks of Forecats, the nightly render was a laptop propped open somewhere in the house. I ran to it first thing in the morning to read the logs and type out whatever commands the night needed, then did the same at night once the house went quiet. I was worried about failures and permission gates the entire time, and any idle hour felt like wasted time: the render was a Christmas gift, and I was babysitting it.
 
-Moving the work to a box that is always on and reachable from my phone ended that. Sessions, files and task state live on the box, and either device lands me in the same session. And every piece of it, from the login server to the firewall rules, is declared in the same flake as the rest of my fleet, so the box is reproducible like everything else I run. The first time I checked a render from the train it was pure relief: I could glance at it, nudge it along whenever I had a free moment, and stop being tied to a computer.
+Moving the work to a box that is always on and reachable from my phone ended that. Sessions, files and task state live on the box, and either device drops me into the same session. And every piece of it, from the login server to the firewall rules, is declared in the same flake as the rest of my fleet, so the box is reproducible like everything else I run. The first time I checked a render from the train it was pure relief: I could glance at it, nudge it along whenever I had a free moment, and stop being tied to a computer.
 
 ## The shape
 
@@ -43,7 +43,7 @@ Anyone can ssh into a Pi from a phone. The tax is the terminal app, the keys, an
 
 ## Boring days
 
-Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it from the platform. The whole thing took one train ride. That evening I picked up the same session on the Mac and the context was intact.
+Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it in the browser tab. The whole thing took one train ride. That evening I picked up the same session on the Mac and the context was intact.
 
 The site itself runs on the box: this website, the Forecats deep dives, and the research behind its [project page](/projects/forecats/) all live there. Some of it was written at the desk, some from the train, and nothing had to be anywhere else first.
 
@@ -65,4 +65,4 @@ The Pi has no RTC. The firmware starts the clock at the image's build timestamp 
 
 ## Where this is headed
 
-The dev box is slice one. The direction is agents that run on the cluster itself: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. The point of all that isolation is agents I do not have to babysit. They run behind Rex, the same simple interface I use today. Nothing ships until the sandbox runtime and the output check pass the human gates first. The Pi in front of me is step one, and it's running tonight's render.
+The dev box is slice one. The direction is agents that run on the cluster itself: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. The point of all that isolation is agents I don't have to babysit. They run behind Rex, the same simple interface I use today. Nothing ships until the sandbox runtime and the output check pass the human gates first. The Pi in front of me is step one, and it's running tonight's render.
