@@ -1,13 +1,13 @@
 ---
 title: "A Persistent Agent Session Server on a Pi"
-description: "My agent sessions now have a home that isn't my laptop: a Pi running a Rex login server behind Tailscale Serve, declared in the same flake as the rest of the fleet. What that unlocks, the module that stands it up, and the deploy failures worth telling."
+description: "The nightly render used to be a laptop I babysat, morning and night. Now my agent sessions live on a Pi behind Rex, reachable from my phone in one tab. What that unlocked, the module that stands it up, and the deploy failures worth telling."
 date: 2026-12-10
 tags: ["engineering", "nixos", "homelab", "tailscale", "raspberry-pi", "deploy-rs"]
 ---
 
-I wanted to pick up my homelab work from the train and put it down at home without stranding anything on one machine. The answer turned out to be more than a dev box: it is a session layer for the agents I run, with a home that isn't my laptop. Sessions, files and task state live on the box; my phone and my Mac are both just doors into it.
+For the first weeks of Forecats, the nightly render was a laptop propped open somewhere in the house. I ran to it first thing in the morning to read the logs and type out whatever commands the night needed, then did the same at night once the house went quiet. I was worried about failures and permission gates the entire time, and any idle hour felt like wasted time: the render was a Christmas gift, and I was babysitting it.
 
-What that unlocks, concretely: a session started on the train is still there at the desk, mid-thought, because there was only ever one context. An agent reviewing a diff at 8pm does not care that the machine that started it is closed. And every piece of it, from the login server to the firewall rules, is declared in the same flake as the rest of my fleet, so the box is reproducible like everything else I run.
+Moving the work to a box that is always on and reachable from my phone ended that. Sessions, files and task state live on the box; my phone and my Mac are both just doors into it. And every piece of it, from the login server to the firewall rules, is declared in the same flake as the rest of my fleet, so the box is reproducible like everything else I run. The first time I checked a render from the train it was pure relief: I could glance at it, nudge it along whenever I had a free moment, and stop being tied to a computer. This post is about the session layer that made the relief real, what it costs to stand up, and where it is headed.
 
 ## The shape
 
@@ -37,6 +37,10 @@ Socket activation matters more than it looks: an idle devbox runs no root proces
 
 It's worth being honest about what this doesn't replace. Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran. That in-between work used to be lost time. Now it isn't.
 
+## Why not just SSH
+
+Anyone can ssh into a Pi from a phone, and that shape is its own tax: the terminal app, the keys, the background process that dies when the phone locks. Rex gives all of that for free. The ssh is built in, the sessions stay alive on the box, and the interface keeps multiple tabs and panes open that hold your spot between devices. The Pi window on my phone and the Pi window on my Mac are the same window; the long runs are the same runs; checking on the nightly means going to the same tab instead of fiddling with ssh and background processes. When a session matters, it should not depend on the device holding it.
+
 ## The proof is boring days
 
 The test of a setup like this is the days nothing goes wrong. Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it from the platform. Total elapsed time: one commute segment. That evening I picked up the same session on the Mac and the context was intact.
@@ -55,4 +59,4 @@ The second failure was a Pi with no RTC. The firmware starts the clock at the im
 
 ## Where this is headed
 
-The dev box is slice one. The direction is agents that run on the cluster itself, not on a box I log into: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. Everything that must hold lives outside the pod, so a model that misbehaves hits a wall it cannot see through. Nothing ships until the sandbox runtime and the output check pass the human gates first, but the shape of the destination is already decided, and the Pi in front of me is the first floor of it.
+The dev box is slice one. The direction is agents that run on the cluster itself, not on a box I log into: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. The point of all that isolation is a simpler promise: agents I do not have to babysit. They run behind Rex, the same simple interface I use today, with the safety and the failure contained outside the pod instead of in my worry. Nothing ships until the sandbox runtime and the output check pass the human gates first, but the shape of the destination is already decided, and the Pi in front of me is the first floor of it.
