@@ -136,7 +136,7 @@ The result is more than just a picture; it is a daily, visual summary of the env
 
 The two challenges with the most war stories get full technical write-ups:
 
-*   [Reclaiming Idle GPUs Without Preempting Live Sessions](/blog/forecats-resource-contention/) — the re-prefill measurement, the reclaim-cost ranking, and the four failures found in live operation.
+*   [Reclaiming Idle GPUs Without Preempting Live LLM Sessions](/blog/forecats-resource-contention/) — the seam the render lives in, the re-prefill measurement, the reclaim-cost ranking, and the four failures found in live operation.
 *   [Silent Fallbacks in a Nightly Render Pipeline](/blog/forecats-silent-fallback/) — three weeks of table-generated panels while the logs reported success, and the rules that stop the next silent failure.
 
 And beyond this project:
