@@ -36,7 +36,38 @@ The store pins code beautifully. Model weights are not in the store; they are gi
 
 The flag was the part that fooled me. I passed `--steps 8` to cut render time, and every render kept taking exactly as long as it always had. The step count in the saved inference payload never moved: a model-specific sigma preset overrides the flag silently. And a build flag saying "CUDA" turned out to be a claim about compilation, not about the artifact; the check that mattered was looking at the machine code and confirming the GPU architecture was actually in the binary.
 
-So the workflow that settled out: pin the engine by exact commit, treat the weights as untrusted mutable data, and verify artifacts, not flags. Pinning by commit is also the plain answer to nixpkgs' packaged inference engine being cut from a source tree weeks before the model I needed gained support there; some packages are forks-with-dates rather than names.
+So the workflow that settled out: pin the engine by exact commit, treat the weights as untrusted mutable data, and verify artifacts, not flags.
+
+Pinning by commit turned out to be more than hygiene. nixpkgs packages stable-diffusion.cpp at a master snapshot, and that snapshot's MiniMax-H3 version detector demands an `audio_patch_proj` tensor that the image-pruned GGUF this pipeline renders with does not carry. The packaged build refuses the weights with "get sd version from file failed" before drawing anything. Some packages are forks-with-dates rather than names, and the date is load-bearing. The pin names the commit once, so the fetch and the version derived from it cannot disagree about which commit this is:
+
+```nix
+let
+  # The commit sd-cli is built from, named once so the fetch and the version
+  # derived from it cannot disagree.
+  rev = "532d2c15c430a785a712b2d94281f04e733008a4";
+in
+cudaPackages.backendStdenv.mkDerivation (finalAttrs: {
+  pname = "sd-cli";
+  version = builtins.substring 0 7 rev;
+
+  src = fetchFromGitHub {
+    owner = "leejet";
+    repo = "stable-diffusion.cpp";
+    inherit rev;
+    hash = "sha256-rNgLrALVsBVx8S1MX1GiWyfW446OpLYPUwVRbn7d6gY=";
+  };
+
+  cmakeFlags = [
+    "-DCMAKE_BUILD_TYPE=Release"
+    "-DSD_CUDA=ON"
+    "-DCMAKE_CUDA_ARCHITECTURES=75"
+    # The rest mirror the CMakeCache of the prototype build the panels were
+    # validated against.
+  ];
+})
+```
+
+The submodule pins ride along the same way: ggml and CUTLASS fetched at the exact commits the validated checkout records, placed over the empty submodule directories in `postUnpack`. A derivation that "builds stable-diffusion.cpp" is not the same artifact as the one that rendered the panels; the commits are what makes them the same.
 
 ## The store's edge
 
@@ -46,7 +77,14 @@ The same boundary shows up one level up, where the render engine ships into Kube
 
 ## The afternoon tax
 
-Separately, and much smaller, building a CUDA binary inside Nix cost me an afternoon of findings that are all the price of the isolation and none of them Nix's fault: CUDA packages are marked unfree and the flake CLI needs `--impure` where the `nix-shell` config file does not; a shell entered on bare store paths runs no setup hooks, so `cmake` finds no compiler; the merged toolkit attribute is the one that provides BLAS, not the attribute named after the library; and NixOS has no `/bin/bash`, so a script with that shebang fails from a service context because the interpreter is missing. All of it is findable in an hour if you expect it.
+Separately, and much smaller, building a CUDA binary inside Nix cost me an afternoon of findings that are all the price of the isolation and none of them Nix's fault. The first is the unfree wall. CUDA packages are marked unfree, and `nixpkgs.config.allowUnfree` does not flow into a standalone `nix develop`, because devshells bypass the module system:
+
+```nix
+# Evaluates fine inside a NixOS config, fails the unfree check under the flake CLI:
+pkgs.mkShell { packages = [ pkgs.cudaPackages.cuda_cudart ]; }
+```
+
+The flake CLI needs `--impure` where the `nix-shell` config file does not, and `--impure` drops the lock's guarantees, which is the opposite of why I am here. The rest of the afternoon: a shell entered on bare store paths runs no setup hooks, so `cmake` finds no compiler; the merged toolkit attribute is the one that provides BLAS, not the attribute named after the library; and NixOS has no `/bin/bash`, so a script with that shebang fails from a service context because the interpreter is missing. All of it is findable in an hour if you expect it.
 
 ## What Nix buys
 
