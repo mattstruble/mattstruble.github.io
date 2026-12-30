@@ -15,7 +15,25 @@ The obvious way to get a card is preemption, which means evicting a model, rende
 
 ## The measurement that killed preemption
 
-The first mistake I made was evicting the wrong model. My first implementation evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and bringing Qwen back took minutes longer than the render itself. Every model in my deployment chart now declares its own `reclaimCostSeconds`, which is the cold start plus a full re-prefill, so the scheduler knows what taking the card back actually costs.
+The first mistake I made was evicting the wrong model. My first implementation evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and bringing Qwen back took minutes longer than the render itself. Every model in my deployment chart now declares its own `reclaimCostSeconds`, which is the cold start plus a full re-prefill, so the scheduler knows what taking the card back actually costs. Two entries from the chart's values files, with their comments lightly trimmed:
+
+```yaml
+# swift-qwen3-8-27b.yaml
+# The re-prefill, not the load, is what this card costs: 60s to serve again
+# plus ~210s to re-read the session the eviction destroys, at the depth a
+# coding session actually sits at (measured 2026-11-23).
+reclaimCostSeconds: 270
+
+# flash-next-strata-iq4xs.yaml
+# 83s of engine and pack, then a full re-prefill of a 128k coding session,
+# where strata's prefill falls to ~90 t/s - about 24 minutes end to end.
+# It stays under this model's own 1800s idle budget, which is the line a
+# reclaim cost may not cross: past it, waiting for the ttl is the cheaper
+# way to free the card.
+reclaimCostSeconds: 1440
+```
+
+The first one loads in a minute and spends the rest of its cost re-reading the session, so for that model the re-prefill is most of the number, which is the mistake I had made by measuring reload time alone. The second is the most expensive card on the host, and at 24 minutes it is the last one the scheduler touches. The chart refuses a figure larger than the model's own idle budget, because past that point waiting for the model to go to sleep on its own is cheaper than evicting it.
 
 I also measured the wrong thing. My intuition was that the model reloads in about two minutes, so interrupting a session costs two minutes. What is actually lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn.
 
