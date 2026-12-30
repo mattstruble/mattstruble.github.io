@@ -1,63 +1,58 @@
 ---
-title: "A Dev Box for the Commute"
-description: "I wanted to work on my homelab during my commute and from the couch, without being glued to a desk. Here's the Pi-based dev box that made that real, and the four deploy failures it took to get there."
+title: "A Persistent Agent Session Server on a Pi"
+description: "My agent sessions now have a home that isn't my laptop: a Pi running a Rex login server behind Tailscale Serve, declared in the same flake as the rest of the fleet. What that unlocks, the module that stands it up, and the deploy failures worth telling."
 date: 2026-12-10
 tags: ["engineering", "nixos", "homelab", "tailscale", "raspberry-pi", "deploy-rs"]
 ---
 
-Most of my homelab work happens in long, focused sessions at a desk: a terminal, an editor tuned exactly the way I like it, a couple of hours of uninterrupted attention. The problem is that those sessions don't match when I actually have time. The best window I get most days is a commute, and the device I have then is a phone.
+I wanted to pick up my homelab work from the train and put it down at home without stranding anything on one machine. The answer turned out to be more than a dev box: it is a session layer for the agents I run, with a home that isn't my laptop. Sessions, files and task state live on the box; my phone and my Mac are both just doors into it.
 
-So the goal was simple to state: pick up any of my homelab projects mid-thought from the train, and put it back down at home without anything stranded on one machine. No "I'll finish that when I'm at my desk." No syncing grievances. One environment, reachable from everywhere I actually am.
+What that unlocks, concretely: a session started on the train is still there at the desk, mid-thought, because there was only ever one context. An agent reviewing a diff at 8pm does not care that the machine that started it is closed. And every piece of it, from the login server to the firewall rules, is declared in the same flake as the rest of my fleet, so the box is reproducible like everything else I run.
 
-## The Shape of the Solution
+## The shape
 
-The answer has three parts:
+Three parts:
 
-1. **A small always-on host that isn't my workstation.** A Raspberry Pi 4 with 8 GB. Cheap, silent, low-power, and always running.
-2. **Rex as the session layer.** Rex is an agent-session server; its NixOS module gives me a login server that my devices connect to and resume work through. Sessions, files and task state live on the box, not on any client.
-3. **Tailscale for reachability.** The login server is published over Tailscale Serve, so the endpoint is HTTPS, encrypted, and reachable from anywhere, with identity handled by the tailnet: my phone and my Mac both arrive as me, via GitHub login.
+1. **A small always-on host that isn't my workstation.** A Raspberry Pi 4 with 8 GB. Cheap, silent, low-power, always running.
+2. **Rex as the session layer.** Rex is an agent-session server (Superlogical); its NixOS module gives me a login server that my devices connect to and resume work through.
+3. **Tailscale for reachability.** The login server is published over Tailscale Serve, so the endpoint is HTTPS and reachable from anywhere, with identity handled by the tailnet: my phone and my Mac both arrive as me, via GitHub login.
 
-```mermaid
-flowchart LR
-    P[iPhone, on the train] -->|Tailscale| T[Tailscale Serve]
-    M[Mac, at home] -->|Tailscale| T
-    T --> R[Rex login server]
-    R --> S[(Pi 4 dev box: sessions, notes, task state)]
-    S --> C[Local LLM gateway, for agent sessions]
+The Pi runs a full NixOS config managed the same way as the rest of my fleet: one flake, deployed with deploy-rs, no hand-edited state. The whole thing is one role module with slices, and the interesting part is how little the interesting bits weigh:
+
+```nix
+# flake module excerpt: nix/system/devbox.nix
+(lib.mkIf cfg.rex.enable {
+  services.rex.loginServer = {
+    enable = true;
+    # The first `rex` connect starts the server; an idle devbox runs
+    # no root process.
+    socketActivation = true;
+    tailscaleServe.enable = true;
+    accounts.${cfg.rex.account}.principals = [ cfg.rex.principal ];
+  };
+})
 ```
 
-The Pi runs a full NixOS config managed the same way as the rest of my fleet: one flake, deployed with deploy-rs, no hand-edited state. Anything I can do from the desk, I can do from the phone over the same session. When I sit down at the Mac later, the work is already there, exactly where I left it.
+Socket activation matters more than it looks: an idle devbox runs no root process, and the first connect starts the server. The `rex`, `tailscale` and `humanSetup` slices all default to a single `struble.devbox.enable` flag, so the role alone is the whole devbox, and a fleet host that wants one slice takes that slice's own option. The principal is a tailnet identity (`tailscale:mattstruble@github`), which is why there is no password anywhere in this setup.
 
-It's worth being honest about what this doesn't replace. Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran, writing the note that would otherwise evaporate before I got home. That in-between work used to be lost time. Now it isn't.
+It's worth being honest about what this doesn't replace. Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead zone between sessions: reviewing a diff, unblocking a task, checking whether last night's pipeline ran. That in-between work used to be lost time. Now it isn't.
 
-## Four Deploy Failures
+## The proof is boring days
 
-Standing it up took four failed deploys, and each one taught something that applies well beyond this box.
+The test of a setup like this is the days nothing goes wrong. Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it from the platform. Total elapsed time: one commute segment. That evening I picked up the same session on the Mac and the context was intact.
 
-### deploy-rs makes three sudo calls, not one
+The page you're reading is part of the proof: this website, the Forecats deep dives, and the research behind its [project page](/projects/forecats/) all live on the dev box itself. Some of it was written at the desk, some from the train, and nothing had to be anywhere else first.
 
-I scope sudo tightly on every host, which broke deploys in a way that looked like a rollback bug. deploy-rs actually makes three passwordless sudo calls on the target: the activation itself, a wait step, and a final cleanup that removes a canary file whose name ends in a 32-character hash. If the sudoers rule doesn't cover all three, the deploy rolls back at the confirmation step.
+## What standing it up cost
 
-The canary cleanup was the fun one. A `*` wildcard in a sudoers rule for an `rm` command is an arbitrary-file-delete primitive, so that was out. But the hash is always exactly 32 characters, and sudoers `?` matches exactly one character. Thirty-two question marks match the canary and nothing else.
+Four failed deploys got it running, and two are worth telling.
 
-### nixpkgs puts its own sudo defaults inside extraRules
+deploy-rs makes three passwordless sudo calls on the target, not one: the activation, a wait step, and a final cleanup that removes a canary file whose name ends in a 32-character hash. I scope sudo tightly on every host, and my first sudoers rule covered the activation but not the cleanup, so deploys rolled back at the confirmation step and looked like a rollback bug. The wildcard fix was the fun part: a `*` in a sudoers rule for an `rm` command is an arbitrary-file-delete primitive, but the hash is always exactly 32 characters, and sudoers `?` matches exactly one character. Thirty-two question marks match the canary and nothing else.
 
-This one bit hardest. My first attempt overrode the sudo rules list to keep it clean, which silently deleted nixpkgs' own root and wheel entries along with my additions. The host became reachable only through whatever wildcard remained, which is exactly as terrifying as it sounds.
+The second failure was a Pi with no RTC. The firmware starts the clock at the image's build timestamp until NTP syncs, so the first boot ran about 35 days in the past, and failures in that window are pre-journald and invisible: the root-partition expansion and the home-manager activation both failed silently on a healthy image. First-boot bugs on a headless board are invisible bugs, so the mitigations live in the image itself: the root filesystem is pre-sized at build time, and the dev box's working directories are baked in, because the home configuration references them and its first activation hard-fails on a dangling path.
 
-The fix was structural: the fleet's passwordless grant became a named option that each host can empty or extend, so the base list can't be overridden by accident.
+(The other two: overriding `security.sudo.extraRules` silently deleted nixpkgs' own root and wheel grants along with mine, which is why the fleet's sudo rule is now a named option hosts empty rather than override; and cross-compiling aarch64 through emulation on my faster host measured 5-20x slower than letting the Pi build natively, so deploy-rs' build-on-target default is correct here.)
 
-### A Pi without an RTC boots 35 days in the past
+## Where this is headed
 
-The Pi has no battery-backed clock, so the firmware starts the clock at the image's build timestamp until NTP syncs. First boot ran about 35 days in the past, and failures in that window are pre-journald and invisible: the root-partition expansion and the home-manager activation both failed silently on a healthy image.
-
-Two mitigations went into the image itself: the root filesystem is pre-sized at build time, so a card survives even if expansion never runs, and the dev box's working directories are baked in, because the home configuration references them and its first activation hard-fails on a dangling path. First-boot bugs on a headless board are invisible bugs, so both mitigations live in the image rather than in post-boot scripts.
-
-### Cross-compiling was 20x slower than just letting the Pi build
-
-I spent an afternoon setting up aarch64 builds on my faster x86 host through emulation, confident it would be a win. It measured 5-20x slower than letting the Pi compile natively. deploy-rs builds on the target by default, and that default is correct here.
-
-## The Payoff
-
-The test of a setup like this is boring days. Last week I reviewed a failed deploy's log lines on the train, flipped a config value, redeployed, and confirmed it from the platform. Total elapsed time: one commute segment. That evening I picked up the same session on the Mac and the context was intact, because there was only ever one context.
-
-The proof is the page you're reading: this website, the Forecats deep dives, and the research behind its [project page](/projects/forecats/) all live on the dev box itself. Some of it was written at the desk, and some of it was written from the train, and nothing had to be anywhere else first.
+The dev box is slice one. The direction is agents that run on the cluster itself, not on a box I log into: each agent session in its own gVisor sandbox pod, no direct egress, no credentials inside, reaching capabilities only through scoped proxies. Everything that must hold lives outside the pod, so a model that misbehaves hits a wall it cannot see through. Nothing ships until the sandbox runtime and the output check pass a human gate first, but the shape of the destination is already decided, and the Pi in front of me is the first floor of it.
