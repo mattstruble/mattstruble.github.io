@@ -1,13 +1,13 @@
 ---
 title: "Nix for AI Workloads"
-description: "Nix pins the code half of an AI workload perfectly. Drivers, weights, and the deployment boundary are the other half, and they don't behave. What I learned making a nightly CUDA render pipeline reproducible under NixOS."
+description: "I fell in love with Nix through my dotfiles and extended it to a CUDA render pipeline. The code half of an AI workload pins perfectly; drivers, weights, and the deployment boundary are the other half, and they don't behave."
 date: 2026-12-11
 tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibility"]
 ---
 
-Rebuilding my render pipeline's toolchain today produces the same binary it produced months ago, byte for byte, from the same flake lock. That is the half of AI reproducibility Nix has simply solved, and it is the half most environments never get right: the code.
+I fell in love with Nix through my dotfiles. nix-darwin kept my work laptop and my personal laptop identical, and the declarative approach took the guesswork out of keeping anything in sync. It became a godsend on the homelab: instead of lengthy, fragile Ansible scripts, everything was declared, and rebuilding from scratch was never scary because the declaration was the truth. Git kept a permanent ledger of every change, and a broken nightly upgrade was a rollback, not an archaeology dig.
 
-An AI workload is four things: code, model weights, drivers, and the sandbox you build in. Only the code behaves. This post is about the other three, from a pipeline that renders generative art nightly on CUDA hardware under NixOS, deployed through the same flake that manages the rest of my fleet.
+So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. What I did not expect was how much of AI's reproducibility problem Nix would leave unsolved, and how much debugging the declaration would save when it did. An AI workload is four things: code, model weights, drivers, and the sandbox you build in. Only the code behaves. This post is about the other three, from a pipeline that renders generative art nightly on CUDA hardware under NixOS.
 
 ## The driver
 
@@ -29,6 +29,8 @@ ldd ./sd-cli | grep -i libcuda
 ```
 
 "Built successfully" and "runs on GPU" are two different claims, and only one of them shows up in `ldd`.
+
+I caught this one the same way I caught everything else that month: auditing rendered panels against what I expected, then tracing the error through the logs. The fix was a config change, and that is the part worth keeping. When everything is declared and readable, the debug path is short; the slow part of that night was the discovery, not the repair.
 
 ## The weights
 
@@ -94,6 +96,8 @@ The flake CLI needs `--impure` where the `nix-shell` config file does not, and `
 
 The honest ledger, after months of this:
 
-**Bought:** identical rebuilds of every binary and environment; one language describing the fleet and the pipeline; instant rollback of the serving host; devshells cheap enough to specialize per test suite; a deployment where "works on my machine" is a tautology rather than a hope.
+**Bought:** identical rebuilds of every binary and environment; one language describing the fleet and the pipeline; instant rollback of the serving host; devshells cheap enough to specialize per test suite; a deployment where "works on my machine" is a tautology rather than a hope; and agents that can read my stack. An AI agent working on a Nix box is more capable than one working on a plain install, because `nix run` hands it one-off commands without installing anything into an OS that then needs maintaining, and the declaration is context it can read.
 
 **Not bought:** weights that pin themselves; drivers that announce their mismatches; artifacts that verify their own claims. Those need the discipline above, and they would need it in any system. What Nix changes is where the boundary sits: everything inside it becomes boring, so the debugging attention lands on the edges, which is where the real bugs were anyway.
+
+If I could wave a wand for one more thing, it would be the weights: pinning and installing model gigabytes with the same guarantees the store gives code. Until then, the ledger says worth it anyway. And if you run models on plain Linux and have never tried Nix, this is the workload I would point you at: the learning cost is real, and the payoff is a stack your agents can read as well as you can.
