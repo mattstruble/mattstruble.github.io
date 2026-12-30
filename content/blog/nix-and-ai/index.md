@@ -57,12 +57,16 @@ cudaPackages.backendStdenv.mkDerivation (finalAttrs: {
     hash = "sha256-rNgLrALVsBVx8S1MX1GiWyfW446OpLYPUwVRbn7d6gY=";
   };
 
+  # The full set mirrors the CMakeCache of the prototype build the panels
+  # were validated against.
   cmakeFlags = [
     "-DCMAKE_BUILD_TYPE=Release"
     "-DSD_CUDA=ON"
+    "-DSD_BUILD_SHARED_LIBS=OFF"
+    "-DSD_BUILD_SERVER=OFF"
     "-DCMAKE_CUDA_ARCHITECTURES=75"
-    # The rest mirror the CMakeCache of the prototype build the panels were
-    # validated against.
+    "-DGGML_CUDA_FA=ON"
+    "-DGGML_CUDA_FA_ALL_QUANTS=OFF"
   ];
 })
 ```
