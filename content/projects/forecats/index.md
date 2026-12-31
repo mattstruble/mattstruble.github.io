@@ -36,6 +36,85 @@ The engine itself is pinned to the commit the panels were validated against, nam
 rev = "532d2c15c430a785a712b2d94281f04e733008a4";
 ```
 
+## How a Panel Gets Made
+
+The nightly is a chain of small stages, and only two of them talk to a model. Everything else is plain code, which is deliberate, since every line I could write in Python instead of asking for is a line that comes out the same on a rerender.
+
+{{< mermaid >}}
+sequenceDiagram
+    participant N as Nightly CronJob (03:00)
+    participant W as Open-Meteo and calendars
+    participant L as gemma-4-26b (fleet model)
+    participant C as Caption template (no model)
+    participant G as sd-cli on a TITAN
+    participant F as E-ink frame
+    N->>W: Pull today's weather and occasions
+    W-->>N: Hourly forecast, up to two occasions
+    N->>L: What does this occasion look like? (one call each)
+    L-->>N: Concrete nouns for the props and light
+    N->>L: Invent today's scene, in today's style
+    L-->>N: Activity, Foreground, Background, Composition, Pose, Style
+    Note over N,L: A repeated or airborne scene is refused and asked once more, then falls to the table
+    N->>C: Day, scene, style, reference photos
+    C-->>N: The full image prompt
+    N->>G: Prompt, photos, today's seed
+    G-->>N: Panel and banner PNGs
+    N->>N: Composite the weather chip, write the provenance sidecar
+    N->>F: Publish before the morning refresh
+{{< /mermaid >}}
+
+The first model call is the one I did not expect to need. A calendar says `Diwali`, and an image model needs `oil lamps set in windows, marigold garlands across the doorframe, a rangoli swept flat on the floor`. The pipeline asks the fleet's language model to describe each occasion in those terms, at most two a night, and keeps the answer on the occasion record. Without it the panel merely named the day instead of being about it.
+
+The second call invents the scene. The model is shown the weather, the described occasions, the day's art style, and the twenty scenes before it, and it answers on one line:
+
+{{< codecard title="Scene brief" given="weather, occasions, style, the last twenty scenes" returns="one line the parser accepts, or nothing" lang="text" >}}
+```text
+Setting: <indoors or outdoors>, TimeOfDay: <morning to night>,
+Activity: <what the cats are doing>, Foreground: <the cats and their props>,
+Background: <where they are, with the weather visible>,
+Composition: <how the frame is arranged>, Pose: <how the cats are standing>,
+Style: <two to four sentences on how the picture is made>
+```
+{{< /codecard >}}
+
+The parser is strict on purpose. A half answer with no Foreground is a panel of cats standing in a named room, so it counts as no answer. The last twenty scenes are advisory text the model has been free to ignore, so the no-repeat rule is checked again after parsing, and an answer that repeats one or puts both cats in the air is refused and asked for once more. A second refusal falls to the lookup table, and the [fallback post](/blog/forecats-silent-fallback/) is about what that table hid for three weeks. The Style field is the style-director contract described two sections down, and it is where the model writes how the whole picture is made instead of repeating the style's name.
+
+From there no model is involved. The caption stage fills a fixed template with the day, the scene and the cats' identities, and the result is the entire prompt the image model receives:
+
+{{< codecard title="Caption template" given="a day, a scene, the cats, a style" returns="the prompt sd-cli draws from" lang="text" >}}
+```text
+Today's picture: the 2 cats <Activity>. <Foreground> Their bodies today: <Pose>.
+
+You are an AI artist creating a daily weather illustration of 2 pet cats.
+
+The pets:
+<Each cat's colour, markings and build, in positive words>
+
+You are given 2 input images, one for each cat above. Use them only as a reference
+for each cat's face, coat and markings. The pose, the camera and the setting belong
+to today, not to the photos.
+<Consistency rules that keep the two cats from merging>
+Today is <date>, at <location>. The forecast: <weather, phrased for the scene>.
+<Researched occasions and their props>The scene they are in:
+Setting: <Background>
+
+Compose the picture as: <Composition>.
+
+The art style is <style>. How the picture is made: <Style directives>.
+
+Make the weather unmistakable in the picture, and keep the scene lively for the time of year.
+
+Rules:
+- Only a single image.
+- <Panel or banner framing>
+- No text anywhere in the picture.
+```
+{{< /codecard >}}
+
+The template is ported from jwardbond's `generate_image()` prompt, after a control render with the same model, seed and photos drew better pictures from his prompt than from mine. The two things his version knew that mine didn't were to name a background, since my scenes never said where the cats were and the model filled the gap with a white void, and to say the weather must be visible rather than only lit. The line about the input photos stops the model from treating them as a picture to edit, which anchors the pose and the room to the photo.
+
+The render itself is one `sd-cli` call per rendition, panel and banner, with the caption as `-p`, the two reference photos as `-r`, a seed derived from the date so a rerender of a day is the same picture, and 20 steps on the euler sampler rather than the 6-step distilled schedule, since at 6 steps the weather gauge came out unreadable. Then the weather chip is composited on top in code, the provenance sidecar is written with the exact prompt and arguments, and the panel is published to the site and the frame.
+
 ## Sharing the GPUs
 
 Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to reclaim idle cards and never preempt live ones, and I arrived at it the hard way. A reference-conditioned render runs 68 to 74 seconds with one reference photo and 141 to 145 with two, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.

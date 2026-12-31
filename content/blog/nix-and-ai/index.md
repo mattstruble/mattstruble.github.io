@@ -7,7 +7,26 @@ tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibili
 
 I fell in love with Nix through my dotfiles. [nix-darwin](https://github.com/nix-darwin/nix-darwin) kept my work laptop and my personal laptop identical, and the declarative approach took the guesswork out of keeping anything in sync. It became a godsend on the homelab, where it replaced lengthy, fragile Ansible scripts with everything declared, and rebuilding from scratch was never scary because the declaration was the truth. Git kept a permanent ledger of every change, and a broken nightly upgrade was a rollback.
 
-So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped.
+So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped. The rest of this post is about that line.
+
+{{< mermaid >}}
+flowchart LR
+    subgraph store["/nix/store: hashed, pinned, rebuilt identically"]
+        lock["flake.lock"] --> drv["sd-cli derivation, pinned by commit"]
+        lock --> shell["devshell"]
+    end
+    subgraph outside["Outside the store: no guarantee follows"]
+        weights["model weights, GGUF on a data volume"]
+        driver["libcuda.so from the host driver"]
+        k8s["Kubernetes deployment"]
+    end
+    drv -. runs on .-> driver
+    drv -. loads .-> weights
+    shell -. builds against .-> driver
+    drv -. ships into .-> k8s
+{{< /mermaid >}}
+
+Everything on the left can be rebuilt from git alone. Everything on the right can change under me while every hash on the left stays the same, and each section below is one of those arrows giving me trouble.
 
 ## The 15-second render that took 1,600 seconds
 

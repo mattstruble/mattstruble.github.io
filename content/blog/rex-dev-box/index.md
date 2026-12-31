@@ -35,6 +35,21 @@ The Pi runs a full NixOS config managed the same way as the rest of my fleet, wi
 
 `socketActivation` means the first `rex` connect starts the server, so the box sits idle with nothing running as root until I connect. `tailscaleServe` publishes that server over the tailnet as HTTPS, and `principals` names the one tailnet identity allowed in, `tailscale:mattstruble@github`, which is why there is no password anywhere in this setup. The `rex`, `tailscale` and `humanSetup` pieces all default to a single `struble.devbox.enable` flag, so turning on the role gives a host the whole devbox, and a fleet host that wants only one piece takes that piece's own option.
 
+This is the path a connection takes, from either device:
+
+{{< mermaid >}}
+sequenceDiagram
+    participant D as Phone or Mac
+    participant T as Tailscale Serve
+    participant R as rex login server
+    participant S as Agent session on the Pi
+    D->>T: rex connect, tailnet identity via GitHub
+    T->>R: first connection starts the socket
+    R->>S: resume the session where it was left
+    S-->>D: same tabs and panes on both devices
+    Note over D,S: The session never leaves the Pi, so a locked phone costs nothing
+{{< /mermaid >}}
+
 Long architecture sessions still happen at the desk with a full keyboard and two monitors. What the dev box buys is the dead time between sessions, when I can review a diff, unblock a task, or check whether last night's pipeline ran.
 
 ## Why not just SSH

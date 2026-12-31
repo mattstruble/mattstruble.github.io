@@ -33,7 +33,29 @@ reclaimCostSeconds: 270
 reclaimCostSeconds: 1440
 ```
 
-The first one loads in a minute and spends the rest of its cost re-reading the session, so for that model the re-prefill is most of the number, which is the mistake I had made by measuring reload time alone. The second is the most expensive card on the host, and at 24 minutes it is the last one the scheduler touches. The chart refuses a figure larger than the model's own idle budget, because past that point waiting for the model to go to sleep on its own is cheaper than evicting it.
+The first one loads in a minute and spends the rest of its cost re-reading the session, so for that model the re-prefill is most of the number, which is the mistake I had made by measuring reload time alone. The second is the most expensive card on the host, and at 24 minutes it is the last one the scheduler touches. The chart refuses a figure larger than the model's own idle budget, because past that point waiting for the model to go to sleep on its own is cheaper than evicting it. Here is the whole fleet as the scheduler sees it, using the figures measured on this host:
+
+{{< chart >}}
+{
+  "type": "bar",
+  "data": {
+    "labels": ["qwen4-35b-512k", "qwen4-35b-1m", "qwen4-35b", "gemma-4-26b-a4b", "swift-qwen3-8-27b", "flash-next-strata-iq4xs"],
+    "datasets": [
+      { "label": "reclaimCostSeconds", "data": [43, 43, 81, 110, 270, 1440] }
+    ]
+  },
+  "options": {
+    "indexAxis": "y",
+    "responsive": true,
+    "scales": {
+      "x": { "beginAtZero": true, "title": { "display": true, "text": "Seconds to bring the model back" } }
+    },
+    "plugins": { "legend": { "display": false } }
+  }
+}
+{{< /chart >}}
+
+The small models are cheap because they wake quickly, and the two on the right are the ones whose restore is dominated by re-reading a long session, which is what a first-come eviction used to hit. A 24 minute restore is longer than the whole nightly.
 
 I also measured the wrong thing. My intuition was that the model reloads in about two minutes, so interrupting a session costs two minutes. What is actually lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn.
 
@@ -56,6 +78,7 @@ I use [Flyte](https://flyte.org/) at work, and it was the tool I wanted here, si
 
 The design I settled on has one rule, which is that no in-flight request is ever interrupted, and the scheduler is built so that it can't. With that rule the gaps are safe to use, and the decision logic fits in a few lines:
 
+{{< codecard title="claim(gpu_job)" given="the cards the pool holds and each holder's reclaimCostSeconds" returns="a card to run on, or a decline" lang="text" >}}
 ```text
 claim(gpu_job):
     if any card is truly idle:            take it
@@ -64,6 +87,7 @@ claim(gpu_job):
         else:                             decline; retry within claim budget,
                                           then fall back to cadence
 ```
+{{< /codecard >}}
 
 "Loaded-but-idle" is the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding. The ranking value is the `reclaimCostSeconds` from earlier in this post. There is deliberately no budget cap, so the scheduler takes the cheapest gap whatever it costs, because a card being idle is evidence that nobody will pay the restore cost.
 
