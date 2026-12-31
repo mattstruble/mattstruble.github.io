@@ -69,6 +69,30 @@ A validation guard meant to reject floating cats used a pattern that also matche
 
 The answer format grew a field, answers got longer, and the output started truncating against a fixed `max_tokens` without saying so. The strict parser threw the truncated text away and the fallback caught it, so I added a length check against the cap.
 
+Since the fix the source of every night is readable straight off the gallery's prompt records, because a table scene uses one of the fixed plays and a model scene does not. This is every night from November 21 through December 30, newest first, and the table still caught five of the forty:
+
+{{< chart >}}
+{
+  "type": "bar",
+  "data": {
+    "labels": ["12-30", "12-29", "12-28", "12-27", "12-26", "12-25", "12-24", "12-23", "12-22", "12-21", "12-20", "12-19", "12-18", "12-17", "12-16", "12-15", "12-14", "12-13", "12-12", "12-11", "12-10", "12-09", "12-08", "12-07", "12-06", "12-05", "12-04", "12-03", "12-02", "12-01", "11-30", "11-29", "11-28", "11-27", "11-26", "11-25", "11-24", "11-23", "11-22", "11-21"],
+    "datasets": [
+      { "label": "Scene from the model", "data": [1, 1, 1, 1, 1, 1, null, 1, 1, null, 1, 1, 1, 1, null, 1, null, 1, null, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "borderSkipped": false },
+      { "label": "Lookup table", "data": [null, null, null, null, null, null, 1, null, null, 1, null, null, null, null, 1, null, 1, null, 1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "borderSkipped": false }
+    ]
+  },
+  "options": {
+    "responsive": true,
+    "aspectRatio": 7,
+    "scales": {
+      "x": { "stacked": true, "grid": { "display": false }, "ticks": { "autoSkip": false, "maxRotation": 90 } },
+      "y": { "stacked": true, "display": false, "beginAtZero": true, "max": 1 }
+    },
+    "plugins": { "legend": { "position": "bottom" } }
+  }
+}
+{{< /chart >}}
+
 ## Final Thoughts
 
 All five incidents had the same shape. The outputs were plausible, so nothing alerted, and a table-driven panel just looks like a slow day. I'd have called it taste drift too.

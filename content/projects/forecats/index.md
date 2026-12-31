@@ -63,6 +63,28 @@ sequenceDiagram
     N->>F: Publish before the morning refresh
 {{< /mermaid >}}
 
+Prometheus watched the Christmas morning run, and it shows how little of the cluster the nightly needs. The run started at 06:00 UTC and finished 28 minutes later, and the only model the fleet had awake at any point was the one writing the scene, which was up for 17 minutes of it:
+
+{{< chart >}}
+{
+  "type": "bar",
+  "data": {
+    "labels": ["Nightly run", "gemma-4-26b awake"],
+    "datasets": [{ "data": [[0, 27.5], [2, 19]], "borderSkipped": false }]
+  },
+  "options": {
+    "indexAxis": "y",
+    "responsive": true,
+    "aspectRatio": 4,
+    "scales": {
+      "x": { "min": 0, "max": 30, "ticks": { "stepSize": 5 }, "title": { "display": true, "text": "Minutes after 06:00 UTC" } },
+      "y": { "grid": { "display": false } }
+    },
+    "plugins": { "legend": { "display": false } }
+  }
+}
+{{< /chart >}}
+
 The first model call is the one I did not expect to need. A calendar says `Diwali`, and an image model needs `oil lamps set in windows, marigold garlands across the doorframe, a rangoli swept flat on the floor`. The pipeline asks the fleet's language model to describe each occasion in those terms, at most two a night, and keeps the answer on the occasion record. Without it the panel merely named the day instead of being about it.
 
 The second call invents the scene. The model is shown the weather, the described occasions, the day's art style, and the twenty scenes before it, and it answers on one line:
