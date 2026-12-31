@@ -32,11 +32,11 @@ So I moved the pipeline onto its own Nix-managed k8s architecture. The toolchain
 
 ## Sharing the GPUs
 
-Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to reclaim idle cards and never preempt live ones, and I arrived at it the hard way. A reference-conditioned render runs 68 to 74 seconds with one reference photo and 141 to 145 with two, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
+Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to always take the cheapest card to bring back, whatever it is doing, and I arrived at it the hard way. A reference-conditioned render takes about twelve minutes a rendition, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
 
 My first answer was preemption, and it failed twice. It evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and restoring what I'd evicted took minutes longer than the render itself. And measuring an eviction by reload time was measuring the wrong thing: what an interrupted session actually loses is the client's prompt cache, and rebuilding it runs 54 seconds to 300 depending on the conversation. The full measurement and the design that replaced it are in [the reclaim write-up](/blog/forecats-resource-contention/).
 
-What I kept from those failures is the rule the scheduler enforces: a `gpu-job` can claim a card only when nothing is in flight, and when several loaded models are idle it takes the cheapest to restore, ranked by a declared `reclaimCostSeconds` per model. Model pods stay untouched, the render waits its turn, and a missed night costs a missed panel instead of a dead session.
+What I kept from those failures is the rule the scheduler enforces: a `gpu-job` always takes the card whose model is cheapest to restore, ranked by a declared `reclaimCostSeconds` per model, whatever that model is doing at the time. The agent that lost its model has its request held at the LLM gateway until the model is standing again, and the wall gets its panel either way. My first version waited for a card to go idle instead, and on a busy night that wait ran out and the frame refreshed empty.
 
 ## How a Panel Gets Made
 
@@ -44,7 +44,7 @@ The nightly is a chain of small stages, and only two of them talk to a model. Ev
 
 {{< mermaid >}}
 sequenceDiagram
-    participant N as Nightly CronJob
+    participant N as Nightly CronJob (01:00 Eastern)
     participant W as Open-Meteo and calendars
     participant L as gemma-4-26b (fleet model)
     participant C as Caption template (no model)
@@ -65,7 +65,7 @@ sequenceDiagram
     N->>F: Publish before the morning refresh
 {{< /mermaid >}}
 
-Prometheus watched the Christmas morning run, and it shows how little of the cluster the nightly needs. The run started at 06:00 UTC and finished 28 minutes later, and the only model the fleet had awake at any point was the one writing the scene, which was up for 17 minutes of it:
+Prometheus watched the Christmas morning run, and it shows how little of the cluster the nightly needs. The run starts at 06:00 UTC, one in the morning Eastern, and the Christmas one finished 27 minutes later, and the only model the fleet had awake at any point was the one writing the scene, which was up for 17 minutes of it:
 
 {{< chart >}}
 {
@@ -134,7 +134,8 @@ Today's picture: the 2 cats Polishing bells. Milo is standing on hind legs and r
 brass bell wearing a thick crimson scarf, while Mochi is crouched low wearing a small gold
 waistcoat and buffing a silver bell with a tiny cloth Their bodies today: Milo reaches from the
 left to lift a bell from the pile while Mochi crouches on the right to polish the bell resting
-on the wood between them
+on the wood between them Style: The scene is composed of translucent, vibrantly colored glass
+segments held together by thick, dark lead cames. ...
 
 You are an AI artist creating a daily weather illustration of 2 pet cats, from a weather
 forecast and an activity.
@@ -233,7 +234,7 @@ Owning the whole pipeline means owning its failure modes, including the privacy 
 
 ## Christmas Morning
 
-Today, Forecats is a fully autonomous loop. The nightly CronJob fires while we're asleep, pulls the weather, picks the day's style, and renders the panel to the e-ink frame before I'm awake. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
+Today, Forecats is a fully autonomous loop. The nightly CronJob fires at 1:00 Eastern, pulls the weather, picks the day's style, and and renders the panel before the e-ink frame refreshes at 5:00. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
 
 On Christmas morning the frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house. The months of work were for that moment. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
 

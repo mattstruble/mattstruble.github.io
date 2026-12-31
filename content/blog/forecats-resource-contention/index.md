@@ -1,6 +1,6 @@
 ---
 title: "Reclaiming Idle GPUs Without Preempting Live LLM Sessions"
-description: "How I fit a nightly image render onto GPUs that are busy serving coding agents, without interrupting anyone's session."
+description: "How I fit a nightly image render onto GPUs that are busy serving coding agents, by always taking the cheapest card to bring back and letting the gateway hold whatever it interrupts."
 date: 2026-12-01
 tags: ["engineering", "gpu-scheduling", "k8s", "llm-ops", "resource-contention"]
 ---
@@ -13,7 +13,7 @@ The obvious way to get a card is preemption, which means evicting a model, rende
 
 ![Two cats rendered in film noir.](anchor.png "A nightly render: a few minutes of GPU on a cluster that never goes idle.")
 
-## The measurement that killed preemption
+## What a preemption actually costs
 
 The first mistake I made was evicting the wrong model. My first implementation evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and bringing Qwen back took minutes longer than the render itself. Every model in my deployment chart now declares its own `reclaimCostSeconds`, which for the models where I have measured both is the cold start plus a full re-prefill, so the scheduler knows what taking the card back actually costs. Two entries from the chart's values files, with their comments lightly trimmed:
 
@@ -55,14 +55,14 @@ The first one loads in a minute and spends the rest of its cost re-reading the s
 }
 {{< /chart >}}
 
-The small models are cheap because they wake quickly. The two on the right are the ones whose restore is dominated by re-reading a long session, which is what a first-come eviction used to hit, and a 24 minute restore is longer than the whole nightly.
+The small models are cheap because they wake quickly. The two on the right are the ones whose restore is dominated by re-reading a long session, which is what a first-come eviction used to hit, and a 24 minute restore is nearly as long as the whole nightly.
 
 I also measured the wrong thing. My intuition was that the model reloads in about two minutes, so interrupting a session costs two minutes. What is actually lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn.
 
 * A partial-prefix divergence on a hybrid model forces a full re-prefill. I measured 54 seconds for a 7.7k-token prompt.
 * The pathological case on this host was 299.2 seconds for 108,857 tokens. A prompt-cache fix brought it down to 6.6 seconds, but that fix depends on the cache entry surviving, and a pod eviction doesn't guarantee that.
 
-So interrupting a coding run to win a GPU costs the run 54 to 300 seconds, to buy a render that takes 68 to 74 seconds with one reference photo and 141 to 145 with two.
+So interrupting a coding run to win a GPU costs the run 54 to 300 seconds, to buy a render that takes about twelve minutes a rendition at 20 steps, two renditions a night.
 
 The render is idempotent, so a render that fails can be retried the next night, while an agent turn that dies mid-stream loses hours of work.
 
@@ -76,22 +76,22 @@ I use [Flyte](https://flyte.org/) at work, and it was the tool I wanted here, si
 
 ## The design
 
-The design I settled on has one rule, which is that no in-flight request is ever interrupted, and the scheduler is built so that it can't. With that rule the gaps are safe to use, and the decision logic fits in a few lines:
+My first design took the measurement to mean the scheduler should never interrupt anything. It waited for a card to go genuinely idle, and if none did within its retry budget it declined and tried again on the next run. On paper that protected every session. The first busy night showed what it cost. Both cards stayed occupied until the budget ran out, the claimer declined, and the frame refreshed in the morning with no new panel. An empty e-ink display is the worst thing this pipeline can put on my wall, and it is worse than a coding agent waiting a minute for its model.
 
-{{< codecard title="claim(gpu_job)" given="the cards the pool holds and each holder's reclaimCostSeconds" returns="a card to run on, or a decline" lang="text" >}}
+So the final design always takes a card, and the measurement decides which one:
+
+{{< codecard title="claim(gpu_job)" given="the cards the pool holds and each holder's reclaimCostSeconds" returns="a card to run on" lang="text" >}}
 ```text
 claim(gpu_job):
-    if any card is truly idle:            take it
-    else rank loaded models by reclaimCostSeconds
-        if any model is loaded-but-idle:  evict the cheapest, take it
-        else:                             decline; retry within claim budget,
-                                          then fall back to cadence
+    if any card is truly idle:                         take it
+    else rank the held cards by reclaimCostSeconds
+         evict the holder of the cheapest, take it
 ```
 {{< /codecard >}}
 
-"Loaded-but-idle" is the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding. The ranking value is the `reclaimCostSeconds` from earlier in this post. There is deliberately no budget cap, so the scheduler takes the cheapest gap whatever it costs, because a card being idle is evidence that nobody will pay the restore cost.
+The ranking value is the `reclaimCostSeconds` from earlier in this post. There is no budget cap and no waiting for a gap, because what matters is which model loses its card, never what that model was doing at the time. A cheap review agent that loses its card mid-request is not lost. The agent harness retries the request, the LLM gateway holds it until the model is standing again on whatever card it lands on, and the review still gets its answer. The interrupted session pays one cold start, and the wall still gets its panel.
 
-Here is a made-up night, with the durations taken from the numbers in this post. Card 0 is holding a long coding session on the most expensive model to restore, and card 1 is holding the cheap reviewer agents, which wake and sleep as the coding agent's tool calls finish. The nightly needs a full card:
+Here is a made-up night under the final design, with the durations taken from the numbers in this post. Card 0 is holding a long coding session on the most expensive model to restore, and card 1 is holding the cheap reviewer agents, which wake and sleep as the coding agent's tool calls finish. The nightly needs a full card:
 
 {{< chart >}}
 {
@@ -100,18 +100,17 @@ Here is a made-up night, with the durations taken from the numbers in this post.
     "labels": [
       "Flash-Next coding session (card 0)",
       "qwen4-35b reviewers answering (card 1)",
-      "qwen4-35b loaded but idle (card 1)",
+      "reviewer retries held at the gateway",
       "gemma-4-26b writing the scene brief",
-      "sd-cli render",
+      "sd-cli render, two renditions",
       "qwen4-35b reloading and re-prefilling"
     ],
     "datasets": [
       {
-        "label": "Flash-Next coding session",
         "data": [
           [
             0,
-            24
+            40
           ],
           null,
           null,
@@ -123,12 +122,11 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "#df8e1d"
       },
       {
-        "label": "qwen4-35b reviewers answering",
         "data": [
           null,
           [
             0,
-            3
+            1.2
           ],
           null,
           null,
@@ -139,12 +137,11 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "#1e66f5"
       },
       {
-        "label": "qwen4-35b reviewers answering",
         "data": [
           null,
           [
-            4.5,
-            7
+            28.4,
+            40
           ],
           null,
           null,
@@ -155,51 +152,12 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "#1e66f5"
       },
       {
-        "label": "qwen4-35b reviewers answering",
-        "data": [
-          null,
-          [
-            9,
-            11.5
-          ],
-          null,
-          null,
-          null,
-          null
-        ],
-        "borderSkipped": false,
-        "backgroundColor": "#1e66f5"
-      },
-      {
-        "label": "qwen4-35b reviewers answering",
-        "data": [
-          null,
-          [
-            17.4,
-            24
-          ],
-          null,
-          null,
-          null,
-          null
-        ],
-        "borderSkipped": false,
-        "backgroundColor": "#1e66f5"
-      },
-      {
-        "label": "qwen4-35b loaded but idle",
         "data": [
           null,
           null,
           [
-            [
-              3,
-              4.5
-            ],
-            [
-              7,
-              9
-            ]
+            1.2,
+            28.4
           ],
           null,
           null,
@@ -209,14 +167,13 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "rgba(30,102,245,0.35)"
       },
       {
-        "label": "gemma-4-26b writing the scene brief",
         "data": [
           null,
           null,
           null,
           [
-            11.5,
-            13.5
+            1.2,
+            3.2
           ],
           null,
           null
@@ -225,15 +182,14 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "#04a5e5"
       },
       {
-        "label": "sd-cli render",
         "data": [
           null,
           null,
           null,
           null,
           [
-            13.5,
-            16
+            3.2,
+            27.2
           ],
           null
         ],
@@ -241,7 +197,6 @@ Here is a made-up night, with the durations taken from the numbers in this post.
         "backgroundColor": "#fe640b"
       },
       {
-        "label": "qwen4-35b reloading and re-prefilling",
         "data": [
           null,
           null,
@@ -249,8 +204,8 @@ Here is a made-up night, with the durations taken from the numbers in this post.
           null,
           null,
           [
-            16,
-            17.4
+            27.2,
+            28.6
           ]
         ],
         "borderSkipped": false,
@@ -265,9 +220,9 @@ Here is a made-up night, with the durations taken from the numbers in this post.
     "scales": {
       "x": {
         "min": 0,
-        "max": 24,
+        "max": 40,
         "ticks": {
-          "stepSize": 2
+          "stepSize": 5
         },
         "title": {
           "display": true,
@@ -288,9 +243,9 @@ Here is a made-up night, with the durations taken from the numbers in this post.
   }
 }{{< /chart >}}
 
-The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 the moment the third one opens. The scene writer wakes on the freed card, the render follows it, and about 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. The coding session paid nothing, and the reviewers paid one cold start.
+The scheduler never considers card 0, since bringing Flash-Next back costs 24 minutes. It takes card 1 a minute into the run, because that is the cheapest card on the host. The scene writer wakes on the freed card, the render follows for about 24 minutes across its two renditions, and about 81 seconds after that the reviewers' model is loaded again. The review requests that arrived in between were held at the gateway and answered in order. The coding session paid nothing, and the reviewers paid one cold start and a wait.
 
-Three more decisions followed from that rule:
+Three more decisions followed:
 
 1. No priority queue. Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
 2. A missed night is retried by the CronJob's next run rather than escalating into eviction. The job runs every 30 minutes and does nothing once the panel exists, and `Skipped` is a first-class pipeline outcome with a freshness artifact, so a stopped pipeline is visible.
@@ -298,15 +253,15 @@ Three more decisions followed from that rule:
 
 ## The scan that missed the render pod
 
-The design worked on paper, but the first deployment carried a bug that produced the most misleading failure of the whole project. The placement layer's busy-card scan selected pods by a `component=model` label, with a comment explaining that "only model pods count as holding cards." The render pod did not carry that label.
+The final design held up, but the first deployment carried a bug that produced the most misleading failure of the whole project. The placement layer's busy-card scan selected pods by a `component=model` label, with a comment explaining that "only model pods count as holding cards." The render pod did not carry that label.
 
 So the scan believed a card was free while the render was running on it, and the scheduler woke a coding model onto the render's card. The model died with a `cudaMalloc` OOM and started crashlooping. Every symptom read like a driver bug, with an OOM on a card that should have had room, recurring nightly and never during the day.
 
 I considered stamping the model label onto the render pod instead, but that would have made a three-minute batch job a fleet model everywhere that label is read. So the fix added a third workload category, a pod that holds a card without being a fleet model. It appears in the scan, but not in the model roster, the dashboards, or the model-count alerts.
 
-## Holes in the idle signal
+## Holes in the busy-card scan
 
-With the categories right, "idle" itself still had two holes. The first was in the signal that told the claimer a card was free. The idle signal is scraped every 2 seconds, so between observed idle and unload issued, a request can arrive. I tried to close that window in the claiming layer and could not, because the claiming layer does not route traffic. Only the router can, because the router holds the connections and the queue. The serving layer's unload API is what makes "never interrupt mid-stream" true, and it was missing from the pinned serving binary, so a version bump was a prerequisite. That binary carries every agent's traffic, so I scheduled the bump instead of doing it ad hoc.
+The waiting design had a race in it. Its idle signal was scraped every 2 seconds, so between observed idle and unload issued a request could arrive, and I tried to close that window in the claiming layer and could not, because the claiming layer does not route traffic. Only the router can, since the router holds the connections and the queue. The final design sidesteps the race, because a card being taken is now a decision about cost and not about timing. One prerequisite from that version stayed: the serving layer's unload API was missing from the pinned serving binary, so a version bump came first, and since that binary carries every agent's traffic I scheduled the bump instead of doing it ad hoc.
 
 The second hole was finished pods. A completed render job keeps its pod around for a day after finishing, and the busy-card scan counts the card named in a pod's pin, so a finished pod made the scan read a free card as held. That pushed the claimer into evicting a warm model unnecessarily, and the evicted model's re-wake could then land on the render's own card, which happened twice live. Any batch driver now deletes finished jobs first and waits for their pods to vanish before claiming.
 
@@ -326,8 +281,8 @@ A file-backed OOM is a page-cache problem and a memfd OOM is a limit-sizing prob
 
 ## Results
 
-I verified the design on the real host with both cards loaded, one serving a long coding session and the other serving concurrent reviewer requests. With both cards busy serving, the claimer waited its full retry budget of five attempts 15 minutes apart, then declined and left the wall intact, so a nightly that overlaps a long working session goes without and the wall keeps its last panel while nobody's session hiccuped. With the models idle but loaded, the claimer evicted by reclaim cost and dropped the most expensive-to-restore model twice, the render published, and every evicted model re-woke on demand afterward. Placement isn't pinned per model, so nothing stayed stranded.
+I verified both designs on the real host with both cards loaded, one serving a long coding session and the other serving concurrent reviewer requests. Under the waiting design, the claimer waited its full retry budget of five attempts 15 minutes apart, then declined, and the wall had no new panel that morning. Under the final design, with the same two cards busy, the claimer evicted the cheapest model to restore, the render published, and the evicted model re-woke on demand afterward, with the reviewer requests that arrived during the render held at the gateway until it was back. Placement isn't pinned per model, so nothing stayed stranded.
 
 ## Final Thoughts
 
-The render now takes cards when they are genuinely idle, waits when they are not, and the reclaimed models wake on demand and pick their conversations back up, at a cost to the coding session of a few minutes it never noticed. If I were starting over I would measure the re-prefill cost first, since that one afternoon of measurement is what changed the architecture. The [Forecats project page](/projects/forecats/) has the rest of the build.
+The render now takes the cheapest card on the host whenever it needs one, the model that loses its card comes back on demand, and what the interrupted session pays is one cold start that the gateway waits out for it. If I were starting over I would measure the re-prefill cost first, since that one afternoon of measurement is what decides which card to take. The [Forecats project page](/projects/forecats/) has the rest of the build.
