@@ -69,7 +69,7 @@ A validation guard meant to reject floating cats used a pattern that also matche
 
 The answer format grew a field, answers got longer, and the output started truncating against a fixed `max_tokens` without saying so. The strict parser threw the truncated text away and the fallback caught it, so I added a length check against the cap.
 
-Since the fix the source of every night is readable straight off the gallery's prompt records, because a table scene uses one of the fixed plays and a model scene does not. This is every night from November 21 through December 30, newest first, and the table still caught five of the forty:
+Since the fix the source of every night is readable straight off the gallery's prompt records, because a table scene uses one of the fixed plays and a model scene does not. I added this chart at the end of December. It is every night from November 21 through December 30, newest first, and the table still caught five of the forty:
 
 {{< chart >}}
 {

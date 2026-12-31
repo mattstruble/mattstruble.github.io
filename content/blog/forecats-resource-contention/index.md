@@ -15,7 +15,7 @@ The obvious way to get a card is preemption, which means evicting a model, rende
 
 ## The measurement that killed preemption
 
-The first mistake I made was evicting the wrong model. My first implementation evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and bringing Qwen back took minutes longer than the render itself. Every model in my deployment chart now declares its own `reclaimCostSeconds`, which is the cold start plus a full re-prefill, so the scheduler knows what taking the card back actually costs. Two entries from the chart's values files, with their comments lightly trimmed:
+The first mistake I made was evicting the wrong model. My first implementation evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and bringing Qwen back took minutes longer than the render itself. Every model in my deployment chart now declares its own `reclaimCostSeconds`, which for the models where I have measured both is the cold start plus a full re-prefill, so the scheduler knows what taking the card back actually costs. Two entries from the chart's values files, with their comments lightly trimmed:
 
 ```yaml
 # swift-qwen3-8-27b.yaml
@@ -288,7 +288,7 @@ Here is a made-up night, with the durations taken from the numbers in this post.
   }
 }{{< /chart >}}
 
-The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 in the third one. The scene writer wakes on the freed card, the render follows it, and 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. The coding session paid nothing, and the reviewers paid one cold start.
+The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 the moment the third one opens. The scene writer wakes on the freed card, the render follows it, and about 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. The coding session paid nothing, and the reviewers paid one cold start.
 
 Three more decisions followed from that rule:
 

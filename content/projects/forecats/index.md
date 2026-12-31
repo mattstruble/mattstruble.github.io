@@ -56,7 +56,7 @@ sequenceDiagram
     L-->>N: Concrete nouns for the props and light
     N->>L: Invent today's scene, in today's style
     L-->>N: Activity, Foreground, Background, Composition, Pose, Style
-    Note over N,L: A repeated or airborne scene is refused and asked once more, then falls to the table
+    Note over N,L: A repeated scene is refused and asked once more, then falls to the table
     N->>C: Day, scene, style, reference photos
     C-->>N: The full image prompt
     N->>G: Prompt, photos, today's seed
@@ -93,17 +93,20 @@ The second call invents the scene. The model is shown the weather, the described
 
 {{< codecard title="Scene brief" given="weather, occasions, style, the last twenty scenes" returns="one line the parser accepts, or nothing" lang="text" >}}
 ```text
-Setting: <indoors or outdoors>, TimeOfDay: <morning to night>,
 Activity: <what the cats are doing>, Foreground: <the cats and their props>,
-Background: <where they are, with the weather visible>,
+Background: <where they are, with the weather visible>
+Setting: <indoors or outdoors>, TimeOfDay: <day or night>,
 Composition: <how the frame is arranged>, Pose: <how the cats are standing>,
 Style: <two to four sentences on how the picture is made>
+
+# The first three fields are required. The rest are optional, and the
+# scene writer adds Style when the day names a style.
 ```
 {{< /codecard >}}
 
-The parser is strict on purpose. A half answer with no Foreground is a panel of cats standing in a named room, so it counts as no answer. The last twenty scenes are advisory text the model has been free to ignore, so the no-repeat rule is checked again after parsing, and an answer that repeats one or puts both cats in the air is refused and asked for once more. A second refusal falls to the lookup table, and the [fallback post](/blog/forecats-silent-fallback/) is about what that table hid for three weeks. Here is the brief the model wrote for 22 December, read back from the published prompt record:
+The parser is strict on purpose. A half answer with no Foreground is a panel of cats standing in a named room, so it counts as no answer. The last twenty scenes are advisory text the model has been free to ignore, so the no-repeat rule is checked again after parsing, and an answer that repeats one already in the window is refused and asked for once more, and a second refusal falls to the lookup table. An answer that puts both cats in the air is refused outright, since a leap mid-render reads as levitation, and the [fallback post](/blog/forecats-silent-fallback/) is about what that table hid for three weeks. Here is the brief the model wrote for 22 December, read back from the published prompt record:
 
-{{< codecard title="Scene brief, 22 December 2026" given="a clear cold night, the stained glass style, the last twenty scenes" returns="one line, shown here broken at its fields" lang="text" >}}
+{{< codecard title="Scene brief, 22 December 2026" given="a clear cold night, the stained glass style, the last twenty scenes" returns="one line, shown here broken at its fields, with Setting, TimeOfDay and Composition left out" lang="text" >}}
 ```text
 Activity: Polishing bells
 Foreground: Milo is standing on hind legs and reaching for a brass bell wearing a thick crimson scarf,
@@ -123,7 +126,7 @@ Style: The scene is composed of translucent, vibrantly colored glass segments he
 
 The brief gives each cat his own prop and his own side of the frame, which is what keeps two ginger cats from merging into one, and it says what the bells are made of so the renderer has something to paint. The Style field is the part I rewrote most, and there is more on it at the end of this section.
 
-From there no model is involved. The caption stage fills a fixed template with the day, the scene and the cats' identities, and the result is the entire prompt the image model receives. This is the real prompt for 22 December, with the two cats' descriptions and the weather rules shortened:
+From there no model is involved. The caption stage fills a fixed template with the day, the scene and the cats' identities, and the result is the entire prompt the image model receives. This is the real prompt for 22 December, with the two cats' descriptions and some rules shortened, and cuts marked with `...`:
 
 {{< codecard title="Image prompt, 22 December 2026" given="the brief above, the day, and the two cats" returns="what sd-cli draws from" lang="text" >}}
 ```text
@@ -138,7 +141,7 @@ forecast and an activity.
 
 The pets:
 - milo-01.jpg is Milo: medium-haired orange-and-white tabby ... white muzzle, white chest and
-  white paws ... Nicknamed FBI because he never misses anything.
+  white paws ... Nicknamed FBI because he never misses anything. ...
 - mochi-02.jpg is Mochi: medium-haired ginger-orange tabby ... without Milo's distinctive white
   facial and chest markings ...
 
@@ -155,10 +158,10 @@ a deep blue sky scattered with stars.
 The scene they are in:
 Setting: indoors — a wooden sideboard with a pile of festive bells, a bowl of pine needles, and
 a silk ribbon
-It is night: the sky is the night sky, and every light in the picture is a lamp's or the moon's.
+It is night: the sky is the night sky, and every light in the picture is a lamp's or the moon's. ...
 
 The weather happens outside. The scene itself may be set indoors or outdoors, but the rain,
-snow or storm belongs out there only, never indoors.
+snow or storm belongs out there only, never indoors. ...
 
 Compose the picture as: eye level, close shot.
 
@@ -169,6 +172,7 @@ Make the weather unmistakable in the picture, and keep the scene lively for the 
 Rules:
 - Only a single image.
 - No text anywhere in the picture.
+...
 ```
 {{< /codecard >}}
 
