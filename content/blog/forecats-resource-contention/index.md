@@ -55,7 +55,7 @@ The first one loads in a minute and spends the rest of its cost re-reading the s
 }
 {{< /chart >}}
 
-The small models are cheap because they wake quickly, and the two on the right are the ones whose restore is dominated by re-reading a long session, which is what a first-come eviction used to hit. A 24 minute restore is longer than the whole nightly.
+The small models are cheap because they wake quickly. The two on the right are the ones whose restore is dominated by re-reading a long session, which is what a first-come eviction used to hit, and a 24 minute restore is longer than the whole nightly.
 
 I also measured the wrong thing. My intuition was that the model reloads in about two minutes, so interrupting a session costs two minutes. What is actually lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn.
 
@@ -91,7 +91,7 @@ claim(gpu_job):
 
 "Loaded-but-idle" is the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding. The ranking value is the `reclaimCostSeconds` from earlier in this post. There is deliberately no budget cap, so the scheduler takes the cheapest gap whatever it costs, because a card being idle is evidence that nobody will pay the restore cost.
 
-To make that concrete, here is a made-up night with the durations taken from the numbers in this post. Card 0 is holding a long coding session on the most expensive model to restore, and card 1 is holding the cheap reviewer agents, which wake and sleep as the coding agent's tool calls finish. The nightly needs a full card:
+Here is a made-up night, with the durations taken from the numbers in this post. Card 0 is holding a long coding session on the most expensive model to restore, and card 1 is holding the cheap reviewer agents, which wake and sleep as the coding agent's tool calls finish. The nightly needs a full card:
 
 {{< chart >}}
 {
@@ -288,9 +288,9 @@ To make that concrete, here is a made-up night with the durations taken from the
   }
 }{{< /chart >}}
 
-The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 in the third one. The scene writer wakes on the freed card, the render follows it, and 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. What the coding session paid was nothing, and what the reviewers paid was one cold start.
+The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 in the third one. The scene writer wakes on the freed card, the render follows it, and 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. The coding session paid nothing, and the reviewers paid one cold start.
 
-Three more decisions followed from it:
+Three more decisions followed from that rule:
 
 1. No priority queue. Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
 2. A missed night is retried by the CronJob's next run rather than escalating into eviction. The job runs every 30 minutes and does nothing once the panel exists, and `Skipped` is a first-class pipeline outcome with a freshness artifact, so a stopped pipeline is visible.
@@ -300,7 +300,7 @@ Three more decisions followed from it:
 
 The design worked on paper, but the first deployment carried a bug that produced the most misleading failure of the whole project. The placement layer's busy-card scan selected pods by a `component=model` label, with a comment explaining that "only model pods count as holding cards." The render pod did not carry that label.
 
-So the scan believed a card was free while the render was running on it, and the scheduler woke a coding model onto the render's card. The model died with a `cudaMalloc` OOM and started crashlooping. Every symptom read like a driver bug: an OOM on a card that should have had room, recurring nightly, never during the day.
+So the scan believed a card was free while the render was running on it, and the scheduler woke a coding model onto the render's card. The model died with a `cudaMalloc` OOM and started crashlooping. Every symptom read like a driver bug, with an OOM on a card that should have had room, recurring nightly and never during the day.
 
 I considered stamping the model label onto the render pod instead, but that would have made a three-minute batch job a fleet model everywhere that label is read. So the fix added a third workload category, a pod that holds a card without being a fleet model. It appears in the scan, but not in the model roster, the dashboards, or the model-count alerts.
 
@@ -314,7 +314,7 @@ The second hole was finished pods. A completed render job keeps its pod around f
 
 The scheduler was behaving by then, but the render pod itself ran two weeks on a 12 Gi limit and then started getting OOMKilled. The first kill showed 10.8 GiB of shared memory in the kernel log; a second kill under a raised limit showed 14.7 GiB shared plus 1.2 GiB anonymous.
 
-The diagnosis required knowing how the inference engine holds memory: the model weights live in memfd shared memory, which a cgroup cannot reclaim. The 12 Gi limit had survived two weeks of nightlies only because the host happened to be under memory pressure, so the tmpfs pages swapped out. The moment the host became comfortable, the pod died.
+The diagnosis took knowing how the inference engine holds memory, since the model weights live in memfd shared memory, which a cgroup cannot reclaim. The 12 Gi limit had survived two weeks of nightlies only because the host happened to be under memory pressure, so the tmpfs pages swapped out. The moment the host became comfortable, the pod died.
 
 For the next person with an OOMKilled render pod, here is the reading order and the fix it leads to. Find the kill in the kernel log and read the shared-memory column, not anon-rss:
 
@@ -330,4 +330,4 @@ I verified the design on the real host with both cards loaded, one serving a lon
 
 ## Final Thoughts
 
-The render now takes cards when they are genuinely idle, waits when they are not, and the reclaimed models wake on demand and pick their conversations back up, at a cost to the coding session of a few minutes it never noticed. If I were starting over I would measure the re-prefill cost first, since that one afternoon of measurement is what changed the architecture. If the nightly ever grows past a handful of jobs a day I will look at Flyte again, and the [Forecats project page](/projects/forecats/) has the rest of the build.
+The render now takes cards when they are genuinely idle, waits when they are not, and the reclaimed models wake on demand and pick their conversations back up, at a cost to the coding session of a few minutes it never noticed. If I were starting over I would measure the re-prefill cost first, since that one afternoon of measurement is what changed the architecture. The [Forecats project page](/projects/forecats/) has the rest of the build.

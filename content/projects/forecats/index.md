@@ -44,7 +44,7 @@ The nightly is a chain of small stages, and only two of them talk to a model. Ev
 
 {{< mermaid >}}
 sequenceDiagram
-    participant N as Nightly CronJob (03:00)
+    participant N as Nightly CronJob
     participant W as Open-Meteo and calendars
     participant L as gemma-4-26b (fleet model)
     participant C as Caption template (no model)
@@ -188,9 +188,9 @@ Two things look like bugs and are on purpose. Strongly transforming styles (mono
 
 The pipeline used reference photos so the rendered cats would look like the actual cats, and mostly it did. But some panels rendered both cats as the same cat, with Mochi appearing with Milo's white markings, which I think of as the two Milos problem.
 
-Samey panels turned out to have two causes, and this was the other one from the [fallback bug](/blog/forecats-silent-fallback/). For weeks the panels looked alike whatever the brief asked for, and the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The channel has no strength dial, only on and off, so I verified the off by rendering one caption with one seed both ways, and identity survived on the vision conditioner alone.
+Samey panels had two causes. The [fallback table](/blog/forecats-silent-fallback/) was one, and this was the other: for weeks the panels looked alike whatever the brief asked for, because the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The channel has no strength dial, only on and off, so I verified the off by rendering one caption with one seed both ways, and identity survived on the vision conditioner alone.
 
-Two root causes were hiding behind each other:
+Two things were causing it:
 
 1. Negated identity lines. Mochi's identity line used negations ("no white markings"). Diffusion models don't handle negation well: the token "white" still injects the feature it was meant to remove. The line meant to protect Milo's markings was painting them onto Mochi.
 2. Static photo order. The reference photos never rotated with the caption's mention order, so the model's attention consistently anchored on the same identity.
@@ -211,7 +211,7 @@ One December morning the panel said `Snow falling` beside `HI 12° LO 2°`. It w
 
 Fixing it took three changes.
 
-The first was deleting a zombie job. A leftover hourly CronJob from an earlier deployment had been recompositing the card from live weather every hour, fighting the nightly and overwriting its work eleven times a day. I found it by comparing artifacts: the card's pixels disagreed with the render's own provenance record, and a trio of file mtimes at :00:01 pointed at something running on the hour. The e-ink frame can't do partial redraws, so hourly freshness forced a visible full-panel dither cycle every hour; the frame's most distracting behavior was being caused by the most volatile number on it. I settled on one pull and one composite for the full day, and the hourly subsystem is gone.
+The first was deleting a zombie job. A leftover hourly CronJob from an earlier deployment had been recompositing the card from live weather every hour, fighting the nightly and overwriting its work eleven times a day. I found it by comparing artifacts: the card's pixels disagreed with the render's own provenance record, and a trio of file mtimes at :00:01 pointed at something running on the hour. The e-ink frame can't do partial redraws, so hourly freshness forced a visible full-panel dither cycle every hour. I settled on one pull and one composite for the full day, and the hourly subsystem is gone.
 
 The second was reading data the fetch already requested. The pipeline had been carrying `precipitation_probability_max`, `precipitation_sum` and `precipitation_hours` onto its weather object with no viewer-facing code reading any of them. The day's major weather is now derived from the hourly series: the most severe condition among the hours that actually received precipitation, provided those hours cover at least a fifth of the day, with the peak chance taken inside the precipitating phase rather than the day's maximum.
 
@@ -229,7 +229,7 @@ Owning the whole pipeline means owning its failure modes, including the privacy 
 
 ## Christmas Morning
 
-Today, Forecats is a fully autonomous loop. The nightly CronJob fires at 03:00, pulls the weather, consults the Style-Director, and renders the panel to the e-ink frame before I'm awake. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
+Today, Forecats is a fully autonomous loop. The nightly CronJob fires while we're asleep, pulls the weather, picks the day's style, and renders the panel to the e-ink frame before I'm awake. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
 
 On Christmas morning the frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house. The months of work were for that moment. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
 

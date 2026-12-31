@@ -95,6 +95,6 @@ Since the fix the source of every night is readable straight off the gallery's p
 
 ## Final Thoughts
 
-All five incidents had the same shape. The outputs were plausible, so nothing alerted, and a table-driven panel just looks like a slow day. I'd have called it taste drift too.
+All six incidents had the same shape. The outputs were plausible, so nothing alerted, and a table-driven panel just looks like a slow day. I'd have called it taste drift too.
 
 If you run a pipeline with fallbacks, the one thing I'd pass along comes from the morning I saw two panels back to back on the site and questioned why they were identical, which is to instrument the fallback path as loudly as the failure it shields. The fallback table is still there, and it should be, because when the model is down the wall keeps a boring panel and nobody's morning breaks. It just announces itself in the log now, every time it catches something.

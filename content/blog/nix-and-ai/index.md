@@ -7,7 +7,7 @@ tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibili
 
 I fell in love with Nix through my dotfiles. [nix-darwin](https://github.com/nix-darwin/nix-darwin) kept my work laptop and my personal laptop identical, and the declarative approach took the guesswork out of keeping anything in sync. It became a godsend on the homelab, where it replaced lengthy, fragile Ansible scripts with everything declared, and rebuilding from scratch was never scary because the declaration was the truth. Git kept a permanent ledger of every change, and a broken nightly upgrade was a rollback.
 
-So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped. The rest of this post is about that line.
+So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped.
 
 {{< mermaid >}}
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
     drv -. ships into .-> k8s
 {{< /mermaid >}}
 
-Everything on the left can be rebuilt from git alone. Everything on the right can change under me while every hash on the left stays the same, and each section below is one of those arrows giving me trouble.
+Everything on the left rebuilds from git alone. Everything on the right can change under me while every hash on the left stays the same, and each section below is one of those arrows going wrong.
 
 ## The 15-second render that took 1,600 seconds
 
@@ -47,7 +47,7 @@ ldd ./sd-cli | grep -i libcuda
 # libcuda.so.1 => /run/opengl-driver/lib/libcuda.so.1
 ```
 
-I caught this one the same way I caught everything else that month, by auditing rendered panels against what I expected and then tracing the error through the logs. The fix went into the service definition, since that is where everything on these hosts is declared.
+I caught this one the same way I caught everything else that month, by auditing rendered panels against what I expected and then tracing the error through the logs. The fix went into the service definition.
 
 ## The weights that wouldn't pin
 
