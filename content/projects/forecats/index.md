@@ -30,11 +30,13 @@ I didn't want the render depending on my Home Assistant box staying up. It shoul
 
 So I moved the pipeline onto its own Nix-managed k8s architecture. The toolchain, from the `stable-diffusion.cpp` binary to the Python environment, is declared and reproducible, and the pipeline runs as a native Kubernetes `CronJob` on the TITANs in my cluster, pulling weather directly from Open-Meteo and managing its own lifecycle. If HA is down for a weekend, the panel still renders.
 
-The engine itself is pinned to the commit the panels were validated against, named once so the fetch and the version string can't disagree about which build this is:
+## Sharing the GPUs
 
-```nix
-rev = "532d2c15c430a785a712b2d94281f04e733008a4";
-```
+Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to reclaim idle cards and never preempt live ones, and I arrived at it the hard way. A reference-conditioned render runs 68 to 74 seconds with one reference photo and 141 to 145 with two, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
+
+My first answer was preemption, and it failed twice. It evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and restoring what I'd evicted took minutes longer than the render itself. And measuring an eviction by reload time was measuring the wrong thing: what an interrupted session actually loses is the client's prompt cache, and rebuilding it runs 54 seconds to 300 depending on the conversation. The full measurement and the design that replaced it are in [the reclaim write-up](/blog/forecats-resource-contention/).
+
+What I kept from those failures is the rule the scheduler enforces: a `gpu-job` can claim a card only when nothing is in flight, and when several loaded models are idle it takes the cheapest to restore, ranked by a declared `reclaimCostSeconds` per model. Model pods stay untouched, the render waits its turn, and a missed night costs a missed panel instead of a dead session.
 
 ## How a Panel Gets Made
 
@@ -99,36 +101,73 @@ Style: <two to four sentences on how the picture is made>
 ```
 {{< /codecard >}}
 
-The parser is strict on purpose. A half answer with no Foreground is a panel of cats standing in a named room, so it counts as no answer. The last twenty scenes are advisory text the model has been free to ignore, so the no-repeat rule is checked again after parsing, and an answer that repeats one or puts both cats in the air is refused and asked for once more. A second refusal falls to the lookup table, and the [fallback post](/blog/forecats-silent-fallback/) is about what that table hid for three weeks. The Style field is the style-director contract described two sections down, and it is where the model writes how the whole picture is made instead of repeating the style's name.
+The parser is strict on purpose. A half answer with no Foreground is a panel of cats standing in a named room, so it counts as no answer. The last twenty scenes are advisory text the model has been free to ignore, so the no-repeat rule is checked again after parsing, and an answer that repeats one or puts both cats in the air is refused and asked for once more. A second refusal falls to the lookup table, and the [fallback post](/blog/forecats-silent-fallback/) is about what that table hid for three weeks. Here is the brief the model wrote for 22 December, read back from the published prompt record:
 
-From there no model is involved. The caption stage fills a fixed template with the day, the scene and the cats' identities, and the result is the entire prompt the image model receives:
-
-{{< codecard title="Caption template" given="a day, a scene, the cats, a style" returns="the prompt sd-cli draws from" lang="text" >}}
+{{< codecard title="Scene brief, 22 December 2026" given="a clear cold night, the stained glass style, the last twenty scenes" returns="one line, shown here broken at its fields" lang="text" >}}
 ```text
-Today's picture: the 2 cats <Activity>. <Foreground> Their bodies today: <Pose>.
+Activity: Polishing bells
+Foreground: Milo is standing on hind legs and reaching for a brass bell wearing a thick crimson scarf,
+  while Mochi is crouched low wearing a small gold waistcoat and buffing a silver bell with a tiny cloth
+Pose: Milo reaches from the left to lift a bell from the pile while Mochi crouches on the right
+  to polish the bell resting on the wood between them
+Background: a wooden sideboard with a pile of festive bells, a bowl of pine needles, and a silk ribbon
+Style: The scene is composed of translucent, vibrantly colored glass segments held together by thick,
+  dark lead cames. Light pours through the subjects, casting colorful, glowing refractions and creating
+  a luminous, jewel-toned palette of deep rubies, emeralds, and ambers. Every shape is defined by heavy
+  black outlines, and the textures are rendered as smooth, polished surfaces with bright, crystalline
+  highlights.
+```
+{{< /codecard >}}
 
-You are an AI artist creating a daily weather illustration of 2 pet cats.
+![Two cats polishing bells as a cathedral stained glass window: the panel this brief became.](gallery/panel-2026-12-22.png "The panel the 22 December brief became.")
+
+The brief gives each cat his own prop and his own side of the frame, which is what keeps two ginger cats from merging into one, and it says what the bells are made of so the renderer has something to paint. The Style field is the part I rewrote most, and there is more on it at the end of this section.
+
+From there no model is involved. The caption stage fills a fixed template with the day, the scene and the cats' identities, and the result is the entire prompt the image model receives. This is the real prompt for 22 December, with the two cats' descriptions and the weather rules shortened:
+
+{{< codecard title="Image prompt, 22 December 2026" given="the brief above, the day, and the two cats" returns="what sd-cli draws from" lang="text" >}}
+```text
+Today's picture: the 2 cats Polishing bells. Milo is standing on hind legs and reaching for a
+brass bell wearing a thick crimson scarf, while Mochi is crouched low wearing a small gold
+waistcoat and buffing a silver bell with a tiny cloth Their bodies today: Milo reaches from the
+left to lift a bell from the pile while Mochi crouches on the right to polish the bell resting
+on the wood between them
+
+You are an AI artist creating a daily weather illustration of 2 pet cats, from a weather
+forecast and an activity.
 
 The pets:
-<Each cat's colour, markings and build, in positive words>
+- milo-01.jpg is Milo: medium-haired orange-and-white tabby ... white muzzle, white chest and
+  white paws ... Nicknamed FBI because he never misses anything.
+- mochi-02.jpg is Mochi: medium-haired ginger-orange tabby ... without Milo's distinctive white
+  facial and chest markings ...
 
-You are given 2 input images, one for each cat above. Use them only as a reference
-for each cat's face, coat and markings. The pose, the camera and the setting belong
-to today, not to the photos.
-<Consistency rules that keep the two cats from merging>
-Today is <date>, at <location>. The forecast: <weather, phrased for the scene>.
-<Researched occasions and their props>The scene they are in:
-Setting: <Background>
+You are given 2 input images, one for each cat above. Use them only as a reference for each
+cat's face, coat and markings. The pose, the camera and the setting belong to today, not to
+the photos.
+Rules about who is who:
+- Never give Mochi Milo's distinctive white facial and chest markings.
+- Never give Milo a pronounced neck mane.
+- Do not depict either cat as grey, black, tuxedo or unstriped.
 
-Compose the picture as: <Composition>.
+Today is 22 December 2026, at home. The forecast: clear, cool moonlight through the window and
+a deep blue sky scattered with stars.
+The scene they are in:
+Setting: indoors — a wooden sideboard with a pile of festive bells, a bowl of pine needles, and
+a silk ribbon
+It is night: the sky is the night sky, and every light in the picture is a lamp's or the moon's.
 
-The art style is <style>. How the picture is made: <Style directives>.
+The weather happens outside. The scene itself may be set indoors or outdoors, but the rain,
+snow or storm belongs out there only, never indoors.
+
+Compose the picture as: eye level, close shot.
+
+The art style is cathedral stained glass window.
 
 Make the weather unmistakable in the picture, and keep the scene lively for the time of year.
 
 Rules:
 - Only a single image.
-- <Panel or banner framing>
 - No text anywhere in the picture.
 ```
 {{< /codecard >}}
@@ -137,17 +176,7 @@ The template is ported from jwardbond's `generate_image()` prompt, after a contr
 
 The render itself is one `sd-cli` call per rendition, panel and banner, with the caption as `-p`, the two reference photos as `-r`, a seed derived from the date so a rerender of a day is the same picture, and 20 steps on the euler sampler rather than the 6-step distilled schedule, since at 6 steps the weather gauge came out unreadable. Then the weather chip is composited on top in code, the provenance sidecar is written with the exact prompt and arguments, and the panel is published to the site and the frame.
 
-## Sharing the GPUs
-
-Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to reclaim idle cards and never preempt live ones, and I arrived at it the hard way. A reference-conditioned render runs 68 to 74 seconds with one reference photo and 141 to 145 with two, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
-
-My first answer was preemption, and it failed twice. It evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and restoring what I'd evicted took minutes longer than the render itself. And measuring an eviction by reload time was measuring the wrong thing: what an interrupted session actually loses is the client's prompt cache, and rebuilding it runs 54 seconds to 300 depending on the conversation. The full measurement and the design that replaced it are in [the reclaim write-up](/blog/forecats-resource-contention/).
-
-What I kept from those failures is the rule the scheduler enforces: a `gpu-job` can claim a card only when nothing is in flight, and when several loaded models are idle it takes the cheapest to restore, ranked by a declared `reclaimCostSeconds` per model. Model pods stay untouched, the render waits its turn, and a missed night costs a missed panel instead of a dead session.
-
-## The Style-Director Contract
-
-Early renders came out as outlined cartoons no matter what the day's style said, with "stained glass" rendered as a plain cartoon and charcoal and ukiyo-e as the same passive cats with a different texture. The model treated style as a descriptive adjective in a prompt, which is inherently unstable.
+The Style field is the part I rewrote most. Early renders came out as outlined cartoons no matter what the day's style said, with "stained glass" rendered as a plain cartoon and charcoal and ukiyo-e as the same passive cats with a different texture. The model treated style as a descriptive adjective in a prompt, which is inherently unstable.
 
 I probed a few captions and found the cause. The caption ended with a bare label, `The art style should be: stained glass`, and "stained glass" rendered as a plain outlined cartoon. The same day, same seed, one term changed to `cathedral stained glass window`: real leaded, backlit glass, on the first try. Adherence tracked the specificity of the term, so the more specific the term was, the closer the render followed it, wherever it sat. Weaving the style into three caption lines instead of one changed nothing, which ruled out dilution and put the problem one layer up, in the scene-brief model that invents the day's picture. It had never been told what the style looked like, so it composed the same generic scene whatever the label said, and the renderer merely repainted it.
 
