@@ -91,6 +91,205 @@ claim(gpu_job):
 
 "Loaded-but-idle" is the window where an agent has emitted a completion and the harness is executing tools, so nothing is outstanding. The ranking value is the `reclaimCostSeconds` from earlier in this post. There is deliberately no budget cap, so the scheduler takes the cheapest gap whatever it costs, because a card being idle is evidence that nobody will pay the restore cost.
 
+To make that concrete, here is a made-up night with the durations taken from the numbers in this post. Card 0 is holding a long coding session on the most expensive model to restore, and card 1 is holding the cheap reviewer agents, which wake and sleep as the coding agent's tool calls finish. The nightly needs a full card:
+
+{{< chart >}}
+{
+  "type": "bar",
+  "data": {
+    "labels": [
+      "Flash-Next coding session (card 0)",
+      "qwen4-35b reviewers answering (card 1)",
+      "qwen4-35b loaded but idle (card 1)",
+      "gemma-4-26b writing the scene brief",
+      "sd-cli render",
+      "qwen4-35b reloading and re-prefilling"
+    ],
+    "datasets": [
+      {
+        "label": "Flash-Next coding session",
+        "data": [
+          [
+            0,
+            24
+          ],
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#df8e1d"
+      },
+      {
+        "label": "qwen4-35b reviewers answering",
+        "data": [
+          null,
+          [
+            0,
+            3
+          ],
+          null,
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#1e66f5"
+      },
+      {
+        "label": "qwen4-35b reviewers answering",
+        "data": [
+          null,
+          [
+            4.5,
+            7
+          ],
+          null,
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#1e66f5"
+      },
+      {
+        "label": "qwen4-35b reviewers answering",
+        "data": [
+          null,
+          [
+            9,
+            11.5
+          ],
+          null,
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#1e66f5"
+      },
+      {
+        "label": "qwen4-35b reviewers answering",
+        "data": [
+          null,
+          [
+            17.4,
+            24
+          ],
+          null,
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#1e66f5"
+      },
+      {
+        "label": "qwen4-35b loaded but idle",
+        "data": [
+          null,
+          null,
+          [
+            [
+              3,
+              4.5
+            ],
+            [
+              7,
+              9
+            ]
+          ],
+          null,
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "rgba(30,102,245,0.35)"
+      },
+      {
+        "label": "gemma-4-26b writing the scene brief",
+        "data": [
+          null,
+          null,
+          null,
+          [
+            11.5,
+            13.5
+          ],
+          null,
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#04a5e5"
+      },
+      {
+        "label": "sd-cli render",
+        "data": [
+          null,
+          null,
+          null,
+          null,
+          [
+            13.5,
+            16
+          ],
+          null
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#fe640b"
+      },
+      {
+        "label": "qwen4-35b reloading and re-prefilling",
+        "data": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          [
+            16,
+            17.4
+          ]
+        ],
+        "borderSkipped": false,
+        "backgroundColor": "#40a02b"
+      }
+    ]
+  },
+  "options": {
+    "indexAxis": "y",
+    "responsive": true,
+    "aspectRatio": 2.2,
+    "scales": {
+      "x": {
+        "min": 0,
+        "max": 24,
+        "ticks": {
+          "stepSize": 2
+        },
+        "title": {
+          "display": true,
+          "text": "Minutes"
+        }
+      },
+      "y": {
+        "grid": {
+          "display": false
+        }
+      }
+    },
+    "plugins": {
+      "legend": {
+        "display": false
+      }
+    }
+  }
+}{{< /chart >}}
+
+The scheduler never touches card 0, since bringing Flash-Next back costs 24 minutes. It waits through two short gaps where the reviewers are only paused, because a model that is about to answer again is not a gap, and takes card 1 in the third one. The scene writer wakes on the freed card, the render follows it, and 81 seconds after the render finishes the reviewers' model is loaded again and the next review request picks its conversation back up. What the coding session paid was nothing, and what the reviewers paid was one cold start.
+
 Three more decisions followed from it:
 
 1. No priority queue. Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
