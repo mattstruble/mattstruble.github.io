@@ -16,6 +16,10 @@ github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101015606-8e5265912539 h
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101015606-8e5265912539/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101015952-a86f5fe15849 h1:0ZPw5I9yt3i2fWCiCmPoi0i+No4UPWxLy9nGhGGo6Bk=
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101015952-a86f5fe15849/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101022052-4c6c28fe49de h1:Pm4aHe4Q80qSNY89vO9fTe22dqp/Y32wCFal0CI1Nas=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101022052-4c6c28fe49de/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101023243-7f6c8263bd3f h1:Jih8+FRpsLbOdMNSkyQnzRqmmxKDrs4nCOKF8YC4UZQ=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101023243-7f6c8263bd3f/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
 github.com/mattstruble/resume v0.0.0-20241028203028-11f3d4a1ce4f h1:71S0rkp+hTGi4Fbx3PKJyUDLmdz6QRaX6P/AJKCR9LM=
 github.com/mattstruble/resume v0.0.0-20241028203028-11f3d4a1ce4f/go.mod h1:AiDQzPOr+nxLksYqZBLiWfv1IUrFDKEtq4kWplihI4Y=
 github.com/schnerring/hugo-mod-json-resume v0.0.0-20241103032848-c53b1f47deca h1:K3ssLkcgBpb/j189koHkGMWRrVBuHMb6FbxvRIh4UeQ=
