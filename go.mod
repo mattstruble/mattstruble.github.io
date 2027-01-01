@@ -3,7 +3,7 @@ module struble.dev
 go 1.25.3
 
 require (
-	github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20261231002858-e1d58603da7b // indirect
+	github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101012135-db73e28b5292 // indirect
 	github.com/mattstruble/resume v0.0.0-20241028203028-11f3d4a1ce4f // indirect
 	github.com/schnerring/hugo-mod-json-resume v0.0.0-20241118162302-d03369dc6ec0 // indirect
 )
