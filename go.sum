@@ -20,6 +20,8 @@ github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101022052-4c6c28fe49de h
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101022052-4c6c28fe49de/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101023243-7f6c8263bd3f h1:Jih8+FRpsLbOdMNSkyQnzRqmmxKDrs4nCOKF8YC4UZQ=
 github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101023243-7f6c8263bd3f/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101025246-40e3c0254550 h1:3vDd6JSyV+bJhPQqCcJwfl42AWP2QPdzjq2jD9MgQOs=
+github.com/mattstruble/hugo-theme-catpuccin v0.0.0-20270101025246-40e3c0254550/go.mod h1:kB/CxIqlpVbISScICPlK/a3U5JcapVWlwfxmby8D/bY=
 github.com/mattstruble/resume v0.0.0-20241028203028-11f3d4a1ce4f h1:71S0rkp+hTGi4Fbx3PKJyUDLmdz6QRaX6P/AJKCR9LM=
 github.com/mattstruble/resume v0.0.0-20241028203028-11f3d4a1ce4f/go.mod h1:AiDQzPOr+nxLksYqZBLiWfv1IUrFDKEtq4kWplihI4Y=
 github.com/schnerring/hugo-mod-json-resume v0.0.0-20241103032848-c53b1f47deca h1:K3ssLkcgBpb/j189koHkGMWRrVBuHMb6FbxvRIh4UeQ=
