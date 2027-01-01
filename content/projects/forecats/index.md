@@ -32,9 +32,13 @@ So I moved the pipeline onto its own Nix-managed k8s architecture. The toolchain
 
 ## Sharing the GPUs
 
-Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to always take the cheapest card to bring back, whatever it is doing, and I arrived at it the hard way. A reference-conditioned render takes about twelve minutes a rendition, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
+Moving the workload to a shared GPU cluster turned out to be subtler than I expected. My rule ended up being to always take the cheapest card to bring back, whatever it is doing, and I arrived at it the hard way. A reference-conditioned render takes about twelve minutes a rendition{{< sidenote >}}reference-conditioned means the
+renderer draws from the cats' photos as well as the prompt — the nightly hands
+it the prompt, the photos, and today's seed in one call{{< /sidenote >}}, but the cluster also serves an active fleet of LLM models for interactive sessions, and the render can't co-tenant, since it peaks at 16.8 GiB of a 24 GiB card, so the card has to be handed over.
 
-My first answer was preemption, and it failed twice. It evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and restoring what I'd evicted took minutes longer than the render itself. And measuring an eviction by reload time was measuring the wrong thing: what an interrupted session actually loses is the client's prompt cache, and rebuilding it runs 54 seconds to 300 depending on the conversation. The full measurement and the design that replaced it are in [the reclaim write-up](/blog/forecats-resource-contention/).
+My first answer was preemption, and it failed twice. It evicted whatever model it found, which at the time meant the slow-to-start Qwen model instead of one of the cheap review agents, and restoring what I'd evicted took minutes longer than the render itself. And measuring an eviction by reload time was measuring the wrong thing: what an interrupted session actually loses is the client's prompt cache, and rebuilding it runs 54 seconds to 300 depending on the conversation.{{< sidenote >}}the cache and the
+conversation's KV state are what the client pays to rebuild on the next turn —
+that is what the 54-to-300-second range measures{{< /sidenote >}} The full measurement and the design that replaced it are in [the reclaim write-up](/blog/forecats-resource-contention/).
 
 What I kept from those failures is the rule the scheduler enforces: a `gpu-job` always takes the card whose model is cheapest to restore, ranked by a declared `reclaimCostSeconds` per model, whatever that model is doing at the time. The agent that lost its model has its request held at the LLM gateway until the model is standing again, and the wall gets its panel either way. My first version waited for a card to go idle instead, and on a busy night that wait ran out and the frame refreshed empty.
 
