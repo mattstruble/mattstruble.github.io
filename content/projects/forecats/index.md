@@ -20,7 +20,7 @@ My wife and I love incorporating them into everything we do, and we buy things t
 
 Last Christmas I came across jwardbond's [write-up](https://secondthoughts.my/posts/projects/forecats/) and [repo](https://github.com/jwardbond/forecats): a Home Assistant integration that renders weather-themed pictures of his cats, built to impress his wife. In his words it worked but didn't impress her, and he impressed himself instead. This year, remembering it, I knew I wanted to build the same thing for my wife.
 
-His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the weather, the model, the schedule and the publish path to all be mine. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline that pulls its own weather, waits for the cluster's interactive workload to pause, and publishes what passes its checks.
+His version ran on a cloud image model inside a smart-home plugin. Mine runs on my own hardware with my own models. I do have Home Assistant, but I believe in the unix principle, and I wanted the weather, the model, the schedule and the publish path to all be mine. The cloud API is gone, renders happen on a local open-weight model through a `stable-diffusion.cpp` build pinned by commit, and the plugin became an autonomous pipeline that pulls its own weather, takes the cheapest card on the cluster to bring back, and publishes what passes its checks.
 
 ---
 
@@ -67,7 +67,7 @@ sequenceDiagram
 
 Prometheus watched the Christmas morning run, and it shows how little of the cluster the nightly needs. The run starts at 06:00 UTC, one in the morning Eastern, and the Christmas one finished 27 minutes later, and the only model the fleet had awake at any point was the one writing the scene, which was up for 17 minutes of it:
 
-{{< chart >}}
+{{< chart inline >}}
 {
   "type": "bar",
   "data": {
@@ -179,7 +179,7 @@ Rules:
 
 The template is ported from jwardbond's `generate_image()` prompt, after a control render with the same model, seed and photos drew better pictures from his prompt than from mine. The two things his version knew that mine didn't were to name a background, since my scenes never said where the cats were and the model filled the gap with a white void, and to say the weather must be visible rather than only lit. The line about the input photos stops the model from treating them as a picture to edit, which anchors the pose and the room to the photo.
 
-The render itself is one `sd-cli` call per rendition, panel and banner, with the caption as `-p`, the two reference photos as `-r`, a seed derived from the date so a rerender of a day is the same picture, and 20 steps on the euler sampler rather than the 6-step distilled schedule, since at 6 steps the weather gauge came out unreadable. Then the weather chip is composited on top in code, the provenance sidecar is written with the exact prompt and arguments, and the panel is published to the site and the frame.
+The render itself is one `sd-cli` call per rendition, panel and banner, with the caption as `-p`, the two reference photos as `-r`, a seed derived from the date so a rerender of a day is the same picture, and 20 steps on the euler sampler rather than the 6-step schedule of a distilled model — distilled models are trained to reach a picture in a handful of steps instead of dozens — since at 6 steps the weather gauge came out unreadable. Then the weather chip is composited on top in code, the provenance sidecar is written with the exact prompt and arguments, and the panel is published to the site and the frame.
 
 The Style field is the part I rewrote most. Early renders came out as outlined cartoons no matter what the day's style said, with "stained glass" rendered as a plain cartoon and charcoal and ukiyo-e as the same passive cats with a different texture. The model treated style as a descriptive adjective in a prompt, which is inherently unstable.
 
@@ -193,7 +193,7 @@ Two things look like bugs and are on purpose. Strongly transforming styles (mono
 
 The pipeline used reference photos so the rendered cats would look like the actual cats, and mostly it did. But some panels rendered both cats as the same cat, with Mochi appearing with Milo's white markings, which I think of as the two Milos problem.
 
-Samey panels had two causes. The [fallback table](/blog/forecats-silent-fallback/) was one, and this was the other: for weeks the panels looked alike whatever the brief asked for, because the reference photos were composing the picture, not just identifying the cats. The integration passed each photo through a second channel that concatenates its full latents into the diffusion transformer, so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The channel has no strength dial, only on and off, so I verified the off by rendering one caption with one seed both ways, and identity survived on the vision conditioner alone.
+Samey panels had two causes. The [fallback table](/blog/forecats-silent-fallback/) was one, and this was the other: for weeks the panels looked alike whatever the brief asked for, because the reference photos were composing the picture, not just identifying the cats. The pipeline passed each photo through a second channel: the model definition's preset routes each photo's full VAE latents into the diffusion transformer (the DiT), so the model received the photos' layout and pose, two sitting cats, as a strong prior no scene brief could outvote. The channel has no strength dial, only on and off, so I verified the off by rendering one caption with one seed both ways, and identity survived on the vision conditioner alone.
 
 Two things were causing it:
 
@@ -205,6 +205,8 @@ I fixed it with two changes. First, mirror wording: Mochi's line now names Milo'
 I kept the validation offline. Instead of testing against the live nightly I ran a six-day merge batch on the GPU cluster from edited captions and exact inference arguments, with a baseline arm, a mirror-wording arm and a conditioning arm for each day, assembled into side-by-side composites. The published panels were never touched by tests, and a change only reaches the nightly after I review a batch myself.
 
 The flagged panels themselves became the test corpus: each carries a provenance sidecar, so a flagged day can be re-rendered from its exact recorded inputs. A fix is only adopted when a side-by-side of the flagged day shows the same two cats.
+
+Before the figure, one term: the "DiT preset" is the model definition's routing that lets the photos' VAE latents enter the DiT with the denoising, and those latents are the only channel by which the denoiser sees either cat's coat — the two brothers differ in coat alone, which is why the middle arm's withheld latents still drew Milo's white markings onto Mochi.
 
 ![Three-arm comparison of the 2026-12-17 merge batch: the shipped render (left) gives both cats Milo's white markings; the middle arm applies the mirror wording with the reference latents withheld; the right arm adds the DiT preset with photos in caption order, and Mochi comes back fully ginger.](two-milos/dit-compare-17.png "Left: what shipped. Middle: mirror line, pass_to_dit=false. Right: mirror line, DiT preset.")
 
@@ -234,7 +236,7 @@ Owning the whole pipeline means owning its failure modes, including the privacy 
 
 ## Christmas Morning
 
-Today, Forecats is a fully autonomous loop. The nightly CronJob fires at 1:00 Eastern, pulls the weather, picks the day's style, and and renders the panel before the e-ink frame refreshes at 5:00. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
+Today, Forecats is a fully autonomous loop. The nightly CronJob fires at 1:00 Eastern, pulls the weather, picks the day's style, and renders the panel before the e-ink frame refreshes at 5:00. My wife looks at the photos every day. The site lets us view them while visiting family, and it was the debug surface while I was building, one page doing two jobs.
 
 On Christmas morning the frame refreshed, and the picture was there: our two cats, that day's weather, rendered by machines in my house. The months of work were for that moment. It is nice to use the homelab for something we all enjoy together, instead of it only being things that I use.
 

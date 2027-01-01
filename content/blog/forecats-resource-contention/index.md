@@ -5,7 +5,7 @@ date: 2026-12-01
 tags: ["engineering", "gpu-scheduling", "k8s", "llm-ops", "resource-contention"]
 ---
 
-Every night my cluster has to render a new picture of my two cats before the e-ink frame on my wall refreshes in the morning. The problem is that the same cluster serves a fleet of large language models for interactive coding agents, and those sessions run overnight. The render needs a full card to itself, since a reference-conditioned image generation peaks at 16.8 GiB on a 24 GiB card, so the card has to be handed over.
+Every night my cluster has to render a new picture of my two cats before the e-ink frame on my wall refreshes in the morning. The problem is that the same cluster serves a fleet of large language models for interactive coding agents, and those sessions run overnight. The render needs a full card to itself, since a reference-conditioned image generation — the render takes the cats' photos as input, not just text — peaks at 16.8 GiB on a 24 GiB card, so the card has to be handed over.
 
 What I wanted was for the render to be invisible to both sides. Agentic coding is bursty, since a coding agent generates, then spends a while executing tools, then generates again, and between a completion and the next prompt the model sits loaded but idle. A few minutes out of an overnight run is a blip, so a render that lands in those gaps and lets the model resume like nothing happened shouldn't be noticeable to the person running the agents or to the morning panel.
 
@@ -33,7 +33,7 @@ reclaimCostSeconds: 270
 reclaimCostSeconds: 1440
 ```
 
-The first one loads in a minute and spends the rest of its cost re-reading the session, so for that model the re-prefill is most of the number, which is the mistake I had made by measuring reload time alone. The second is the most expensive card on the host, and at 24 minutes it is the last one the scheduler touches. The chart refuses a figure larger than the model's own idle budget, because past that point waiting for the model to go to sleep on its own is cheaper than evicting it. Here is the whole fleet as the scheduler sees it, using the figures measured on this host:
+The first one loads in a minute and spends the rest of its cost re-reading the session, so for that model the re-prefill is most of the number, which is the mistake I had made by measuring reload time alone. The second is the most expensive card on the host, and at 24 minutes it is the last one the scheduler touches. The chart refuses a figure larger than the model's own idle budget, because past that point waiting for the model to go to sleep on its own is cheaper than evicting it. Before the chart, the roster, since the labels are deployment names: the three qwen4-35b entries are one model on three context tiers — the reviewer and dispatch endpoint, the 512k planner/coder, and the 1M deep-context slot. gemma-4-26b-a4b is the scene writer the nightly wakes, swift-qwen3-8-27b is a reasoning-efficient 27B fine-tune kept inert so an A/B comparison can be re-run, and flash-next-strata-iq4xs is the coding model. Here is the whole fleet as the scheduler sees it, using the figures measured on this host:
 
 {{< chart >}}
 {
@@ -59,8 +59,8 @@ The small models are cheap because they wake quickly. The two on the right are t
 
 I also measured the wrong thing. My intuition was that the model reloads in about two minutes, so interrupting a session costs two minutes. What is actually lost when a serving pod is pulled out from under an in-flight request is the prompt cache and the conversation's KV state, and the client pays to rebuild them on the next turn.
 
-* A partial-prefix divergence on a hybrid model forces a full re-prefill. I measured 54 seconds for a 7.7k-token prompt.
-* The pathological case on this host was 299.2 seconds for 108,857 tokens. A prompt-cache fix brought it down to 6.6 seconds, but that fix depends on the cache entry surviving, and a pod eviction doesn't guarantee that.
+* A partial-prefix divergence on a hybrid model — one that interleaves attention layers with recurrent (SSM) layers, whose state cannot always be rewound to where an interrupted request stopped — forces a full re-prefill. I measured 54 seconds for a 7.7k-token prompt.
+* The pathological case on this host was 299.2 seconds for 108,857 tokens. The fix was `--slot-prompt-similarity 0`, a slot-selection flag that stops llama.cpp from LCP-matching a resume onto a stale slot and makes it consult the prompt cache instead, bringing it down to 6.6 seconds — but the fix depends on the cache entry surviving, and a pod eviction doesn't guarantee that.
 
 So interrupting a coding run to win a GPU costs the run 54 to 300 seconds, to buy a render that takes about twelve minutes a rendition at 20 steps, two renditions a night.
 
@@ -248,7 +248,7 @@ The scheduler never considers card 0, since bringing Flash-Next back costs 24 mi
 Three more decisions followed:
 
 1. No priority queue. Two cards and one render a day make the only case a priority queue serves (two waiters for one freed card) rare enough that FIFO is fine.
-2. A missed night is retried by the CronJob's next run rather than escalating into eviction. The job runs every 30 minutes and does nothing once the panel exists, and `Skipped` is a first-class pipeline outcome with a freshness artifact, so a stopped pipeline is visible.
+2. A missed night is retried inside the run rather than escalating into eviction. The nightly fires once, at 1:00 Eastern, and its claimer pod loops — claim, wait for the render's verdict, back off five minutes, claim again — until the panel is published or the run's four-hour deadline passes. A run that finds the panel already there does nothing, and `Skipped` is a first-class pipeline outcome with a freshness artifact, so a stopped pipeline is visible.
 3. A reclaimed model's next request looks like any other cold start. The serving layer's `sendLoadingState` streams loading remarks into the reasoning field while a model reloads, so I didn't need to change any clients.
 
 ## The scan that missed the render pod

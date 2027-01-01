@@ -7,7 +7,7 @@ tags: ["engineering", "nix", "nixos", "machine-learning", "cuda", "reproducibili
 
 I fell in love with Nix through my dotfiles. [nix-darwin](https://github.com/nix-darwin/nix-darwin) kept my work laptop and my personal laptop identical, and the declarative approach took the guesswork out of keeping anything in sync. It became a godsend on the homelab, where it replaced lengthy, fragile Ansible scripts with everything declared, and rebuilding from scratch was never scary because the declaration was the truth. Git kept a permanent ledger of every change, and a broken nightly upgrade was a rollback.
 
-So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped.
+So when it came time to run AI inference on my own hardware, extending that to the render pipeline was the natural move. I came in assuming the declaration would cover the whole workload, and it covered the code. The weights, the drivers and the sandbox I built in are where the guarantees stopped. The declared workload is `sd-cli` — the `stable-diffusion.cpp` build that renders the panels — and the devshell that builds it.
 
 {{< mermaid >}}
 flowchart LR
@@ -53,7 +53,7 @@ I caught this one the same way I caught everything else that month, by auditing 
 
 The store pins code beautifully, but model weights are not in the store. They are gigabytes on a data volume, and none of Nix's guarantees follow them. A model repository can update in place, and when it does, every hash in the configuration stays identical while the behavior changes anyway.
 
-The flag was the part that fooled me. I passed `--steps 8` to cut render time, and every render kept taking exactly as long as it always had. The step count in the saved inference payload never moved, because a model-specific sigma preset overrides the flag silently. And a build flag saying "CUDA" described the compilation rather than the artifact, so the check that mattered was looking at the machine code and confirming the GPU architecture was actually in the binary.
+The flag was the part that fooled me. I passed `--steps 8` to cut render time, and every render kept taking exactly as long as it always had. The step count in the saved inference payload never moved, because a model-specific sigma preset — the per-step noise schedule the sampler denoises through — overrides the flag silently. And a build flag saying "CUDA" described the compilation rather than the artifact, so the check that mattered was looking at the machine code and confirming the GPU architecture was actually in the binary.
 
 So I started pinning the engine by exact commit, treating the weights as untrusted mutable data, and trusting only what I could verify in the artifact itself.
 
